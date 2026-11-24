@@ -1,10 +1,9 @@
+use crate::display::Text;
+use crate::error::Error;
 use alloc::borrow::ToOwned as _;
 use alloc::format;
-use alloc::string::String;
 use esp_hal::time::{Duration, Instant};
 use time::{OffsetDateTime, UtcOffset};
-
-use crate::error::Error;
 
 const OFFSET: UtcOffset = {
     let Ok(offset) = UtcOffset::from_hms(3, 0, 0) else {
@@ -25,11 +24,6 @@ pub struct Clock {
     previous_datetime: OffsetDateTime,
 }
 
-pub struct ClockText {
-    pub date: String,
-    pub time: String,
-}
-
 impl Clock {
     pub fn new() -> Self {
         let now = now().unwrap();
@@ -40,7 +34,7 @@ impl Clock {
         }
     }
 
-    pub fn text(&self) -> Result<ClockText, Error> {
+    pub fn text(&self) -> Result<Text, Error> {
         let now = now()?;
         let since_datetime = now - self.datetime;
 
@@ -57,9 +51,9 @@ impl Clock {
             self.datetime.minute()
         );
 
-        Ok(ClockText {
-            date: date.to_owned(),
-            time,
+        Ok(Text {
+            small: date.to_owned(),
+            large: time,
         })
     }
 

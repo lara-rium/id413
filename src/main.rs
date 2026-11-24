@@ -17,6 +17,7 @@ use core::panic::PanicInfo;
 use esp_hal::clock::CpuClock;
 use esp_hal::i2c;
 use esp_hal::i2c::master::I2c;
+use rotary_encoder_embedded::Direction;
 use rtt_target::rprintln;
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -38,39 +39,51 @@ fn main() -> ! {
     let mut display = Display::new(
         I2c::new(peripherals.I2C0, i2c::master::Config::default())
             .unwrap()
-            .with_scl(peripherals.GPIO4)
-            .with_sda(peripherals.GPIO3),
+            .with_scl(peripherals.GPIO6)
+            .with_sda(peripherals.GPIO7),
     );
-    let buttons = Buttons::new(peripherals.GPIO21, peripherals.GPIO10, peripherals.GPIO20);
+    let mut buttons = Buttons::new(
+        peripherals.GPIO1,
+        peripherals.GPIO4,
+        peripherals.GPIO3,
+        peripherals.GPIO0,
+        peripherals.GPIO5,
+    );
     let mut clock = Clock::new();
 
     loop {
-        if let Err(error) = iteration(&mut display, &buttons, &mut clock) {
+        if let Err(error) = iteration(&mut display, &mut buttons, &mut clock) {
             rprintln!("{error}");
-            let _: Result<_, _> = display.print(&format!("{error:#}"), "");
+            let _: Result<_, _> = display.print(format!("{error:#}").into());
         }
     }
 }
 
-fn iteration(display: &mut Display, buttons: &Buttons, clock: &mut Clock) -> Result<(), Error> {
-    if buttons.update_clock.is_low() {
+fn iteration(display: &mut Display, buttons: &mut Buttons, clock: &mut Clock) -> Result<(), Error> {
+    if buttons.clock.is_low() {
         clock.update()?;
         display.wake()?;
     }
 
-    if buttons.undo_clock.is_low() {
+    if buttons.power.is_low() {
         clock.undo();
         display.wake()?;
     }
 
-    if buttons.wake_screen.is_low() {
+    if buttons.menu.is_low() {
+        // TODO: implement menu
         display.wake()?;
+    }
+
+    match buttons.rotary.update() {
+        Direction::Clockwise => rprintln!("left"),
+        Direction::Anticlockwise => rprintln!("right"),
+        Direction::None => (),
     }
 
     display.tick()?;
 
-    let clock_text = clock.text()?;
-    display.print(&clock_text.date, &clock_text.time)?;
+    display.print(clock.text()?)?;
 
     Ok(())
 }
