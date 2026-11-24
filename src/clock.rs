@@ -1,10 +1,10 @@
-// TODO: adapt once DS1302 arrives
+use alloc::borrow::ToOwned as _;
+use alloc::format;
+use alloc::string::String;
+use esp_hal::time::{Duration, Instant};
+use time::{OffsetDateTime, UtcOffset};
 
-use heapless::String;
-use time::{Duration, Timestamp, UtcOffset};
-use ufmt::uwrite;
-
-use crate::{display::Text, error::Error};
+use crate::error::Error;
 
 const OFFSET: UtcOffset = {
     let Ok(offset) = UtcOffset::from_hms(3, 0, 0) else {
@@ -13,85 +13,71 @@ const OFFSET: UtcOffset = {
     offset
 };
 
+const BUILD_SINCE_EPOCH: Duration = {
+    let Ok(timestamp) = u64::from_str_radix(env!("BUILD_TIMESTAMP"), 10) else {
+        panic!();
+    };
+    Duration::from_secs(timestamp)
+};
+
 pub struct Clock {
-    now: Timestamp,
-    previous_timestamp: Timestamp,
-    timestamp: Timestamp,
+    datetime: OffsetDateTime,
+    previous_datetime: OffsetDateTime,
+}
+
+pub struct ClockText {
+    pub date: String,
+    pub time: String,
 }
 
 impl Clock {
-    fn format(&self) -> Result<Text<String<11>>, Error> {
-        let datetime = self.timestamp.to_offset(OFFSET);
-        let now = self.now.to_offset(OFFSET);
-
-        let date = if datetime.date() == now.date() {
-            String::new()
-        } else if datetime.date() == now.date().previous_day().unwrap() {
-            "D\u{fc}n\n".try_into()?
-        } else {
-            let mut date = String::new();
-            let month = datetime.month() as u8;
-
-            uwrite!(
-                &mut date,
-                "{}/{}{}/{}\n",
-                datetime.day(),
-                padding(month),
-                month,
-                datetime.year()
-            )?;
-
-            date
-        };
-
-        let mut time = String::new();
-        let hour = datetime.hour();
-        let minute = datetime.minute();
-
-        uwrite!(
-            &mut time,
-            "{}{}{}{}{}",
-            padding(hour),
-            hour,
-            if now.second() % 2 == 0 { " " } else { ":" },
-            padding(minute),
-            minute
-        )?;
-
-        Ok(Text {
-            small: date,
-            large: time,
-        })
-    }
-
     pub fn new() -> Self {
-        let now = Timestamp::from_seconds(env!("BUILD_TIMESTAMP").parse().unwrap()).unwrap();
+        let now = now().unwrap();
 
-        // TODO: remove this dev comment after prod
-        // 2026/11/18 23:59:45: 1795035585
-        // 2026/11/17 23:59:45: 1794949185
         Self {
-            now,
-            timestamp: now,
-            previous_timestamp: now,
+            datetime: now,
+            previous_datetime: now,
         }
     }
 
-    pub fn tick(&mut self) -> Result<Text<String<11>>, Error> {
-        self.now += Duration::seconds(1);
+    pub fn text(&self) -> Result<ClockText, Error> {
+        let now = now()?;
+        let since_datetime = now - self.datetime;
 
-        self.format()
+        let date = match since_datetime.whole_days() {
+            0 => "",
+            1 => "Dün",
+            days => &format!("{days} gün önce"),
+        };
+
+        let time = format!(
+            "{:02}{}{:02}",
+            self.datetime.hour(),
+            if now.second() % 2 == 0 { " " } else { ":" },
+            self.datetime.minute()
+        );
+
+        Ok(ClockText {
+            date: date.to_owned(),
+            time,
+        })
     }
 
     pub const fn undo(&mut self) {
-        self.timestamp = self.previous_timestamp;
+        self.datetime = self.previous_datetime;
     }
 
-    pub const fn update(&mut self) {
-        self.timestamp = self.now;
+    pub fn update(&mut self) -> Result<(), Error> {
+        self.datetime = now()?;
+        Ok(())
     }
 }
 
-const fn padding(integer: u8) -> &'static str {
-    if integer < 10 { "0" } else { "" }
+fn now() -> Result<OffsetDateTime, Error> {
+    Ok(OffsetDateTime::from_unix_timestamp(
+        (BUILD_SINCE_EPOCH + Instant::now().duration_since_epoch())
+            .as_secs()
+            .try_into()?,
+    )?
+    .to_offset(OFFSET))
 }

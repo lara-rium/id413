@@ -1,10 +1,9 @@
-[build]
-target = "avr-none"
+[target.riscv32imc-unknown-none-elf]
+runner = "probe-rs run --chip=esp32c3 --preverify --always-print-stacktrace --no-location"
 
-[target.'cfg(target_arch = "avr")']
-rustflags = ["-C", "target-cpu=atmega328pb"]
-rustdocflags = ["-C", "target-cpu=atmega328pb"]
-runner = "ravedude"
+[build]
+rustflags = ["-C", "force-frame-pointers"]
+target = "riscv32imc-unknown-none-elf"
 
 [unstable]
-build-std = ["core"]
+build-std = ["alloc", "core"]

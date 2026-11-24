@@ -1,14 +1,7 @@
-use atmega_hal::{
-    Atmega, I2c,
-    clock::MHz16,
-    i2c::I2c0,
-    pac::TWI0,
-    port::{
-        PC4, PC5, Pin,
-        mode::{Floating, Input},
-    },
-};
-use embedded_graphics::{draw_target::DrawTarget, geometry::Point, pixelcolor::BinaryColor};
+use embedded_graphics::{geometry::Point, pixelcolor::BinaryColor};
+use esp_hal::Blocking;
+use esp_hal::i2c::master::I2c;
+use esp_hal::time::Instant;
 use ssd1306::{
     I2CDisplayInterface,
     mode::{BufferedGraphicsMode, DisplayConfig as _},
@@ -21,66 +14,46 @@ use u8g2_fonts::{
 
 use crate::error::Error;
 
-avr_progmem::progmem! {
-    static progmem FONT_32: [u8; include_bytes!("../assets/font_32.u8g2font").len()] =
-        *include_bytes!("../assets/font_32.u8g2font");
-    static progmem FONT_16: [u8; include_bytes!("../assets/font_16.u8g2font").len()] =
-        *include_bytes!("../assets/font_16.u8g2font");
-}
+const FONT_32: &[u8] = include_bytes!("../assets/font_32.u8g2font");
+const FONT_16: &[u8] = include_bytes!("../assets/font_16.u8g2font");
 
 type Ssd1306 = ssd1306::Ssd1306<
-    I2CInterface<I2c<Atmega, TWI0, Pin<Input, PC4>, Pin<Input, PC5>, MHz16>>,
+    I2CInterface<I2c<'static, Blocking>>,
     DisplaySize128x64,
     BufferedGraphicsMode<DisplaySize128x64>,
 >;
 
-pub type EgError = <Ssd1306 as DrawTarget>::Error;
-pub type U8g2Error = u8g2_fonts::Error<EgError>;
-
-pub struct Text<T: AsRef<str>> {
-    pub large: T,
-    pub small: T,
-}
-
 pub struct Display {
-    awake_seconds: u8,
     font_16_renderer: FontRenderer,
     font_32_renderer: FontRenderer,
+    last_wake: Instant,
     ssd1306: Ssd1306,
 }
 
 impl Display {
-    pub fn new(twi0: TWI0, pc4: Pin<Input<Floating>, PC4>, pc5: Pin<Input<Floating>, PC5>) -> Self {
-        let i2c = I2c0::<MHz16>::new(
-            twi0,
-            pc4.into_pull_up_input(),
-            pc5.into_pull_up_input(),
-            400_000,
-        );
-
+    #[expect(clippy::large_stack_frames)]
+    pub fn new(i2c: I2c<'static, Blocking>) -> Self {
         let mut ssd1306 = ssd1306::Ssd1306::new(
             I2CDisplayInterface::new(i2c),
             DisplaySize128x64,
             DisplayRotation::Rotate0,
-        );
+        )
+        .into_buffered_graphics_mode();
         ssd1306.init().unwrap();
 
         Self {
-            ssd1306: ssd1306.into_buffered_graphics_mode(),
-            font_32_renderer: FontRenderer::new_from_progmem(FONT_32.as_slice()),
-            font_16_renderer: FontRenderer::new_from_progmem(FONT_16.as_slice()),
-            awake_seconds: 0,
+            ssd1306,
+            font_32_renderer: FontRenderer::new_from_raw_data(FONT_32),
+            font_16_renderer: FontRenderer::new_from_raw_data(FONT_16),
+            last_wake: Instant::now(),
         }
     }
 
-    pub fn print<T>(&mut self, text: &Text<T>) -> Result<(), Error>
-    where
-        T: AsRef<str>,
-    {
+    pub fn print(&mut self, small: &str, large: &str) -> Result<(), Error> {
         self.ssd1306.clear_buffer();
 
-        match (text.small.as_ref(), text.large.as_ref()) {
-            ("", large) => {
+        match (small.is_empty(), large.is_empty()) {
+            (true, false) => {
                 self.font_32_renderer.render_aligned(
                     large,
                     Point::new(63, 31),
@@ -90,7 +63,7 @@ impl Display {
                     &mut self.ssd1306,
                 )?;
             }
-            (small, "") => {
+            (false, true) => {
                 self.font_16_renderer.render_aligned(
                     small,
                     Point::new(63, 31),
@@ -100,7 +73,7 @@ impl Display {
                     &mut self.ssd1306,
                 )?;
             }
-            (small, large) => {
+            (false, false) => {
                 self.font_16_renderer.render_aligned(
                     small,
                     Point::new(63, 0),
@@ -119,31 +92,26 @@ impl Display {
                     &mut self.ssd1306,
                 )?;
             }
+            _ => {}
         }
 
-        self.ssd1306.flush().map_err(U8g2Error::DisplayError)?;
+        self.ssd1306.flush()?;
 
         Ok(())
     }
 
     pub fn tick(&mut self) -> Result<(), Error> {
-        self.awake_seconds += 1;
-
-        if self.awake_seconds >= 30 {
-            self.ssd1306
-                .set_display_on(false)
-                .map_err(U8g2Error::DisplayError)?;
+        if self.last_wake.elapsed().as_secs() >= 30 {
+            self.ssd1306.set_display_on(false)?;
         }
 
         Ok(())
     }
 
     pub fn wake(&mut self) -> Result<(), Error> {
-        self.awake_seconds = 0;
+        self.last_wake = Instant::now();
 
-        self.ssd1306
-            .set_display_on(true)
-            .map_err(U8g2Error::DisplayError)?;
+        self.ssd1306.set_display_on(true)?;
 
         Ok(())
     }

@@ -1,9 +1,3 @@
-#![feature(
-    multiple_supertrait_upcastable,
-    non_exhaustive_omitted_patterns_lint,
-    strict_provenance_lints,
-    unqualified_local_imports
-)]
 #![no_std]
 #![no_main]
 
@@ -11,53 +5,61 @@ mod buttons;
 mod clock;
 mod display;
 mod error;
-mod serial;
 
-use atmega_hal::{clock::MHz16, delay::Delay, pins};
-use embedded_hal::delay::DelayNs as _;
-use heapless::String;
-use panic_halt as _;
+extern crate alloc;
 
-use crate::{
-    buttons::Buttons,
-    clock::Clock,
-    display::{Display, Text},
-    error::Error,
-    serial::Serial,
-};
+use crate::buttons::Buttons;
+use crate::clock::Clock;
+use crate::display::Display;
+use crate::error::Error;
+use alloc::format;
+use core::panic::PanicInfo;
+use esp_hal::clock::CpuClock;
+use esp_hal::i2c;
+use esp_hal::i2c::master::I2c;
+use rtt_target::rprintln;
 
-#[atmega_hal::entry]
+esp_bootloader_esp_idf::esp_app_desc!();
+
+#[panic_handler]
+fn panic(panic_info: &PanicInfo<'_>) -> ! {
+    rprintln!("{}", panic_info);
+    loop {}
+}
+
+#[expect(clippy::large_stack_frames)]
+#[esp_hal::main]
 fn main() -> ! {
-    let peripherals = atmega_hal::Peripherals::take().unwrap();
-    let pins = pins!(peripherals);
+    rtt_target::rtt_init_print!();
+    esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 66320);
 
-    let mut serial = Serial::new(peripherals.USART0, pins.pd0, pins.pd1);
-    let mut display = Display::new(peripherals.TWI0, pins.pc4, pins.pc5);
-    let buttons = Buttons::new(pins.pd2, pins.pd3, pins.pd4);
-    let mut delay = Delay::<MHz16>::new();
+    let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
+
+    let mut display = Display::new(
+        I2c::new(peripherals.I2C0, i2c::master::Config::default())
+            .unwrap()
+            .with_scl(peripherals.GPIO4)
+            .with_sda(peripherals.GPIO3),
+    );
+    let buttons = Buttons::new(peripherals.GPIO21, peripherals.GPIO10, peripherals.GPIO20);
     let mut clock = Clock::new();
 
     loop {
-        if let Err(error) = iteration(&mut display, &buttons, &mut delay, &mut clock) {
-            let error_message = String::from(error);
-
-            serial.print(&error_message);
-            let _: Result<(), Error> = display.print(&Text {
-                large: "",
-                small: &error_message,
-            });
+        if let Err(error) = iteration(&mut display, &buttons, &mut clock) {
+            rprintln!("{error}");
+            let _: Result<_, _> = display.print(&format!("{error:#}"), "");
         }
     }
 }
 
-fn iteration(
-    display: &mut Display,
-    buttons: &Buttons,
-    delay: &mut Delay<MHz16>,
-    clock: &mut Clock,
-) -> Result<(), Error> {
+fn iteration(display: &mut Display, buttons: &Buttons, clock: &mut Clock) -> Result<(), Error> {
     if buttons.update_clock.is_low() {
-        clock.update();
+        clock.update()?;
+        display.wake()?;
+    }
+
+    if buttons.undo_clock.is_low() {
+        clock.undo();
         display.wake()?;
     }
 
@@ -65,16 +67,10 @@ fn iteration(
         display.wake()?;
     }
 
-    if buttons.undo_clock.is_low() {
-        clock.undo();
-    }
-
-    let clock_format = clock.tick()?;
     display.tick()?;
 
-    display.print(&clock_format)?;
-
-    delay.delay_ms(1000);
+    let clock_text = clock.text()?;
+    display.print(&clock_text.date, &clock_text.time)?;
 
     Ok(())
 }

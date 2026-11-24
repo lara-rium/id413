@@ -1,24 +1,24 @@
-use atmega_hal::port::{
-    PD2, PD3, PD4, Pin,
-    mode::{Floating, Input, PullUp},
-};
+use esp_hal::gpio::{Input, InputConfig, InputPin, Pull};
 
 pub struct Buttons {
-    pub undo_clock: Pin<Input<PullUp>, PD4>,
-    pub update_clock: Pin<Input<PullUp>, PD2>,
-    pub wake_screen: Pin<Input<PullUp>, PD3>,
+    pub undo_clock: Input<'static>,
+    pub update_clock: Input<'static>,
+    pub wake_screen: Input<'static>,
 }
 
 impl Buttons {
-    pub fn new(
-        pd2: Pin<Input<Floating>, PD2>,
-        pd3: Pin<Input<Floating>, PD3>,
-        pd4: Pin<Input<Floating>, PD4>,
-    ) -> Self {
+    pub fn new<T, U, V>(undo_clock: T, update_clock: U, wake_screen: V) -> Self
+    where
+        T: InputPin + 'static,
+        U: InputPin + 'static,
+        V: InputPin + 'static,
+    {
+        let config = InputConfig::default().with_pull(Pull::Up);
+
         Self {
-            update_clock: pd2.into_pull_up_input(),
-            wake_screen: pd3.into_pull_up_input(),
-            undo_clock: pd4.into_pull_up_input(),
+            undo_clock: Input::new(undo_clock, config),
+            update_clock: Input::new(update_clock, config),
+            wake_screen: Input::new(wake_screen, config),
         }
     }
 }

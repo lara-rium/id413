@@ -1,53 +1,65 @@
 use core::fmt;
-
-use heapless::{CapacityError, String};
-use ufmt::uwrite;
-
-use crate::display::U8g2Error;
+use core::fmt::{Display, Formatter};
+use core::num::TryFromIntError;
+use display_interface::DisplayError;
+use time::error::ComponentRange;
 
 #[derive(Debug)]
 pub enum Error {
-    Capacity,
-    Fmt,
-    U8g2(U8g2Error),
+    Time(#[expect(dead_code)] ComponentRange),
+    TryFromInt(#[expect(dead_code)] TryFromIntError),
+    U8g2(u8g2_fonts::Error<DisplayError>),
 }
 
-impl From<U8g2Error> for Error {
-    fn from(value: U8g2Error) -> Self {
+impl From<ComponentRange> for Error {
+    fn from(error: ComponentRange) -> Self {
+        Self::Time(error)
+    }
+}
+
+impl From<TryFromIntError> for Error {
+    fn from(value: TryFromIntError) -> Self {
+        Self::TryFromInt(value)
+    }
+}
+
+impl From<u8g2_fonts::Error<DisplayError>> for Error {
+    fn from(value: u8g2_fonts::Error<DisplayError>) -> Self {
         Self::U8g2(value)
     }
 }
 
-impl From<fmt::Error> for Error {
-    fn from(_: fmt::Error) -> Self {
-        Self::Fmt
+impl From<DisplayError> for Error {
+    fn from(error: DisplayError) -> Self {
+        Self::U8g2(u8g2_fonts::Error::DisplayError(error))
     }
 }
 
-impl From<CapacityError> for Error {
-    fn from(_: CapacityError) -> Self {
-        Self::Capacity
-    }
-}
+impl Display for Error {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        if f.alternate() {
+            let code = match self {
+                Self::U8g2(error) => match error {
+                    u8g2_fonts::Error::BackgroundColorNotSupported => 0,
+                    u8g2_fonts::Error::GlyphNotFound(_) => 1,
+                    u8g2_fonts::Error::DisplayError(err) => match err {
+                        DisplayError::InvalidFormatError => 2,
+                        DisplayError::BusWriteError => 3,
+                        DisplayError::DCError => 4,
+                        DisplayError::CSError => 5,
+                        DisplayError::DataFormatNotImplemented => 6,
+                        DisplayError::RSError => 7,
+                        DisplayError::OutOfBoundsError => 8,
+                        _ => 9,
+                    },
+                },
+                Self::Time(_) => 10,
+                Self::TryFromInt(_) => 11,
+            };
 
-impl From<&Error> for u8 {
-    fn from(value: &Error) -> Self {
-        match value {
-            Error::Capacity => 1,
-            Error::Fmt => 2,
-            Error::U8g2(error) => match error {
-                U8g2Error::BackgroundColorNotSupported => 3,
-                U8g2Error::GlyphNotFound(_) => 4,
-                U8g2Error::DisplayError(_) => 5,
-            },
+            write!(f, "E{code}")
+        } else {
+            write!(f, "{self:?}")
         }
-    }
-}
-
-impl From<Error> for String<2> {
-    fn from(value: Error) -> Self {
-        let mut message = Self::new();
-        uwrite!(&mut message, "E{}", u8::from(&value)).unwrap();
-        message
     }
 }
