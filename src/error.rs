@@ -6,8 +6,8 @@ use time::error::ComponentRange;
 
 #[derive(Debug)]
 pub enum Error {
-    Time(#[expect(dead_code)] ComponentRange),
-    TryFromInt(#[expect(dead_code)] TryFromIntError),
+    Time(ComponentRange),
+    TryFromInt(TryFromIntError),
     U8g2(u8g2_fonts::Error<DisplayError>),
 }
 
