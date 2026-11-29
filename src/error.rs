@@ -6,6 +6,7 @@ use time::error::ComponentRange;
 
 #[derive(Debug)]
 pub enum Error {
+    MedicationIndexOutOfBounds,
     Time(ComponentRange),
     TryFromInt(TryFromIntError),
     U8g2(u8g2_fonts::Error<DisplayError>),
@@ -55,6 +56,7 @@ impl Display for Error {
                 },
                 Self::Time(_) => 10,
                 Self::TryFromInt(_) => 11,
+                Self::MedicationIndexOutOfBounds => 12,
             };
 
             write!(f, "E{code}")

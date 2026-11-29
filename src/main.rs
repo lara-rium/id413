@@ -8,25 +8,65 @@ pub mod screen;
 extern crate alloc;
 
 use crate::error::Error;
-use crate::input::{Inputs, Kind};
+use crate::input::Inputs;
 use crate::screen::Screen;
 use crate::screen::medication::Medication;
 use alloc::borrow::ToOwned as _;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::panic::PanicInfo;
 use esp_hal::clock::CpuClock;
 use esp_hal::i2c;
 use esp_hal::i2c::master::I2c;
+use esp_hal::time::Duration;
 use rtt_target::rprintln;
+use screen::medication::draw_labels;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
 pub struct App {
     inputs: Inputs,
+    medications: Vec<Medication>,
     screen: Screen,
     screen_kind: screen::Kind,
 }
 
 impl App {
+    fn handle_input(&mut self) -> Result<(), Error> {
+        let input = self.inputs.pressed();
+
+        if input == input::Kind::None {
+            return Ok(());
+        }
+
+        if !self.screen.is_awake() {
+            return self.screen.wake();
+        }
+
+        self.screen.request_redraw();
+
+        match &mut self.screen_kind {
+            screen::Kind::Medication { active_index } => {
+                let medication_count = self.medications.len();
+
+                match input {
+                    input::Kind::Right => *active_index = (*active_index + 1) % medication_count,
+                    input::Kind::Left => {
+                        *active_index = (*active_index + medication_count - 1) % medication_count;
+                    }
+                    input::Kind::Key => self
+                        .medications
+                        .get_mut(*active_index)
+                        .ok_or(Error::MedicationIndexOutOfBounds)?
+                        .update()?,
+                    input::Kind::KeyHold | input::Kind::None => {}
+                }
+            }
+        }
+
+        Ok(())
+    }
+
     fn new() -> Self {
         let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
 
@@ -38,19 +78,45 @@ impl App {
                     .with_sda(peripherals.GPIO7),
             ),
             inputs: Inputs::new(peripherals.GPIO4, peripherals.GPIO1, peripherals.GPIO3),
-            screen_kind: screen::Kind::Medication(Medication::new("A".to_owned())),
+            medications: vec![
+                Medication::new("A".to_owned()),
+                Medication::new("B".to_owned()),
+                Medication::new("C".to_owned()),
+                Medication::new("D".to_owned()),
+            ],
+            screen_kind: screen::Kind::Medication { active_index: 0 },
         }
     }
 
-    fn run_iteration(&mut self) -> Result<(), Error> {
-        let pressed = self.inputs.pressed();
-
-        if pressed != Kind::None && !self.screen.is_awake() {
-            self.screen.wake()?;
+    fn render(&mut self) -> Result<(), Error> {
+        if !self.screen.needs_redraw()
+            && self.screen.last_rendered().elapsed() < Duration::from_secs(1)
+        {
+            return Ok(());
         }
 
+        self.screen.clear();
+
+        match self.screen_kind {
+            screen::Kind::Medication { active_index } => {
+                let medication = self
+                    .medications
+                    .get(active_index)
+                    .ok_or(Error::MedicationIndexOutOfBounds)?;
+
+                draw_labels(&self.medications, active_index, &mut self.screen)?;
+                medication.draw(&mut self.screen)?;
+            }
+        }
+
+        self.screen.render()
+    }
+
+    fn run_iteration(&mut self) -> Result<(), Error> {
+        self.handle_input()?;
+
         self.screen.tick()?;
-        self.screen_kind.render(&mut self.screen)?;
+        self.render()?;
 
         Ok(())
     }
@@ -73,8 +139,12 @@ fn main() -> ! {
         if let Err(error) = app.run_iteration() {
             rprintln!("{error}");
 
+            app.screen.clear();
+
             #[expect(unused_variables)]
-            if let Err(render_error) = screen::error::render(&mut app.screen, &error) {
+            if let Err(render_error) =
+                screen::error::draw(&error, &mut app.screen).and_then(|()| app.screen.render())
+            {
                 rprintln!("{render_error}");
             }
         }

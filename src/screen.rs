@@ -2,7 +2,6 @@ pub mod error;
 pub mod medication;
 
 use crate::error::Error;
-use crate::screen::medication::Medication;
 use embedded_graphics::Drawable;
 use embedded_graphics::pixelcolor::BinaryColor;
 use esp_hal::Blocking;
@@ -33,26 +32,19 @@ type Ssd1306 = ssd1306::Ssd1306<
 >;
 
 pub enum Kind {
-    Medication(Medication),
-}
-
-impl Kind {
-    pub fn render(&self, screen: &mut Screen) -> Result<(), Error> {
-        match self {
-            Self::Medication(medication) => medication.draw(screen),
-        }
-    }
+    Medication { active_index: usize },
 }
 
 pub struct Screen {
     is_awake: bool,
     last_rendered: Instant,
     last_wake: Instant,
+    needs_redraw: bool,
     ssd1306: Ssd1306,
 }
 
 impl Screen {
-    fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.ssd1306.clear_buffer();
     }
 
@@ -66,6 +58,16 @@ impl Screen {
     #[must_use]
     pub const fn is_awake(&self) -> bool {
         self.is_awake
+    }
+
+    #[must_use]
+    pub const fn last_rendered(&self) -> Instant {
+        self.last_rendered
+    }
+
+    #[must_use]
+    pub const fn needs_redraw(&self) -> bool {
+        self.needs_redraw
     }
 
     #[must_use]
@@ -83,14 +85,20 @@ impl Screen {
             last_wake: Instant::now(),
             is_awake: true,
             last_rendered: Instant::now(),
+            needs_redraw: true,
         }
     }
 
-    fn render(&mut self) -> Result<(), Error> {
+    pub fn render(&mut self) -> Result<(), Error> {
         self.ssd1306.flush()?;
 
         self.last_rendered = Instant::now();
+        self.needs_redraw = false;
         Ok(())
+    }
+
+    pub const fn request_redraw(&mut self) {
+        self.needs_redraw = true;
     }
 
     fn set_awake(&mut self, is_awake: bool) -> Result<(), Error> {

@@ -1,6 +1,5 @@
 use crate::error::Error;
 
-use crate::input;
 use crate::screen::{FONT_16, FONT_24, Screen};
 use alloc::format;
 use alloc::string::String;
@@ -35,14 +34,6 @@ impl Medication {
     pub fn draw(&self, screen: &mut Screen) -> Result<(), Error> {
         let now = now()?;
         let since_datetime = now - self.datetime;
-
-        if screen.last_rendered.elapsed() < Duration::from_secs(1) {
-            return Ok(());
-        }
-
-        screen.clear();
-
-        self.draw_label(screen)?;
 
         let date = match since_datetime.whole_days() {
             0 => "",
@@ -90,26 +81,6 @@ impl Medication {
             screen.draw(&date_text)?;
         }
 
-        screen.render()?;
-
-        Ok(())
-    }
-
-    fn draw_label(&self, screen: &mut Screen) -> Result<(), Error> {
-        let text_advance = screen.draw(&Text::new(&self.label, Point::new(0, 36), FONT_16))?;
-
-        let line = Line::new(text_advance, text_advance - Point::new(0, 10))
-            .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1));
-        screen.draw(&line)?;
-
-        Ok(())
-    }
-
-    pub fn handle_input(&mut self, kind: &input::Kind) -> Result<(), Error> {
-        if kind == &input::Kind::Key {
-            self.update()?;
-        }
-
         Ok(())
     }
 
@@ -128,10 +99,46 @@ impl Medication {
         self.datetime = self.previous_datetime;
     }
 
-    fn update(&mut self) -> Result<(), Error> {
+    pub fn update(&mut self) -> Result<(), Error> {
         self.datetime = now()?;
         Ok(())
     }
+}
+
+pub fn draw_labels(
+    medications: &[Medication],
+    active_index: usize,
+    screen: &mut Screen,
+) -> Result<(), Error> {
+    let label_count = medications.len();
+    let glyph_height = 11;
+    let gap = 6;
+    let total_height = label_count * (glyph_height + gap) - gap;
+    #[expect(clippy::integer_division)]
+    let start_top = (64 - total_height) / 2;
+
+    for (index, medication) in medications.iter().enumerate() {
+        let top = start_top + index * (glyph_height + gap);
+        let label_text = Text::with_baseline(
+            &medication.label,
+            Point::new(0, i32::try_from(top)?),
+            FONT_16,
+            Baseline::Top,
+        );
+        let text_advance = screen.draw(&label_text)?;
+
+        if index == active_index {
+            let bounding_box = label_text.bounding_box();
+            let line = Line::new(
+                Point::new(text_advance.x, bounding_box.top_left.y),
+                Point::new(text_advance.x, bounding_box.bottom_right().unwrap().y),
+            )
+            .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 1));
+            screen.draw(&line)?;
+        }
+    }
+
+    Ok(())
 }
 
 fn now() -> Result<OffsetDateTime, Error> {
