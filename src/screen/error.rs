@@ -1,23 +1,20 @@
 use crate::error::Error;
-use crate::screen::Screen;
+use crate::screen::{FONT_16, Screen};
 use alloc::format;
 use embedded_graphics::geometry::Point;
-use embedded_graphics::pixelcolor::BinaryColor;
-use u8g2_fonts::types::{FontColor, HorizontalAlignment, VerticalPosition};
+use embedded_graphics::text::{Alignment, Text};
 
 pub fn render(screen: &mut Screen, error: &Error) -> Result<(), Error> {
-    screen.before_render();
+    screen.clear();
 
-    screen.font_16_renderer.render_aligned(
-        format!("{error:#}").as_str(),
+    screen.draw(&Text::with_alignment(
+        &format!("{error:#}"),
         Point::new(63, 31),
-        VerticalPosition::Center,
-        HorizontalAlignment::Center,
-        FontColor::Transparent(BinaryColor::On),
-        &mut screen.ssd1306,
-    )?;
+        FONT_16,
+        Alignment::Center,
+    ))?;
 
-    screen.after_render()?;
+    screen.render()?;
 
     Ok(())
 }

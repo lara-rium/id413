@@ -9,7 +9,10 @@ embedded-graphics = "0.8"
 rotary-encoder-embedded = "0.5.0"
 rtt-target = "0.6"
 ssd1306 = "0.10"
-u8g2-fonts = "0.9"
+
+[dependencies.u8g2-fonts]
+features = ["embedded_graphics_textstyle"]
+version = "0.9"
 
 [dependencies.esp-alloc]
 features = ["esp32c3"]

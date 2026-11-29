@@ -3,6 +3,8 @@ pub mod medication;
 
 use crate::error::Error;
 use crate::screen::medication::Medication;
+use embedded_graphics::Drawable;
+use embedded_graphics::pixelcolor::BinaryColor;
 use esp_hal::Blocking;
 use esp_hal::i2c::master::I2c;
 use esp_hal::time::Instant;
@@ -11,10 +13,18 @@ use ssd1306::{
     mode::{BufferedGraphicsMode, DisplayConfig as _},
     prelude::{DisplayRotation, DisplaySize128x64, I2CInterface},
 };
-use u8g2_fonts::FontRenderer;
+use u8g2_fonts::{FontRenderer, U8g2TextStyle};
 
-const FONT_32: &[u8] = include_bytes!("../assets/font_32.u8g2font");
-const FONT_16: &[u8] = include_bytes!("../assets/font_16.u8g2font");
+const FONT_24: &TextStyle = &U8g2TextStyle::from_renderer(
+    FontRenderer::new_from_raw_data(include_bytes!("../assets/font_24.u8g2font")),
+    BinaryColor::On,
+);
+const FONT_16: &TextStyle = &U8g2TextStyle::from_renderer(
+    FontRenderer::new_from_raw_data(include_bytes!("../assets/font_16.u8g2font")),
+    BinaryColor::On,
+);
+
+type TextStyle = U8g2TextStyle<BinaryColor>;
 
 type Ssd1306 = ssd1306::Ssd1306<
     I2CInterface<I2c<'static, Blocking>>,
@@ -29,30 +39,28 @@ pub enum Kind {
 impl Kind {
     pub fn render(&self, screen: &mut Screen) -> Result<(), Error> {
         match self {
-            Self::Medication(medication) => medication.render(screen),
+            Self::Medication(medication) => medication.draw(screen),
         }
     }
 }
 
 pub struct Screen {
-    font_16_renderer: FontRenderer,
-    font_32_renderer: FontRenderer,
     is_awake: bool,
-    last_wake: Instant,
     last_rendered: Instant,
+    last_wake: Instant,
     ssd1306: Ssd1306,
 }
 
 impl Screen {
-    fn after_render(&mut self) -> Result<(), Error> {
-        self.ssd1306.flush()?;
-        self.last_rendered = Instant::now();
-
-        Ok(())
+    fn clear(&mut self) {
+        self.ssd1306.clear_buffer();
     }
 
-    fn before_render(&mut self) {
-        self.ssd1306.clear_buffer();
+    fn draw<T>(&mut self, drawable: &T) -> Result<T::Output, Error>
+    where
+        T: Drawable<Color = BinaryColor>,
+    {
+        Ok(drawable.draw(&mut self.ssd1306)?)
     }
 
     #[must_use]
@@ -60,7 +68,6 @@ impl Screen {
         self.is_awake
     }
 
-    #[expect(clippy::large_stack_frames)]
     #[must_use]
     pub fn new(i2c: I2c<'static, Blocking>) -> Self {
         let mut ssd1306 = ssd1306::Ssd1306::new(
@@ -73,12 +80,17 @@ impl Screen {
 
         Self {
             ssd1306,
-            font_32_renderer: FontRenderer::new_from_raw_data(FONT_32),
-            font_16_renderer: FontRenderer::new_from_raw_data(FONT_16),
             last_wake: Instant::now(),
             is_awake: true,
             last_rendered: Instant::now(),
         }
+    }
+
+    fn render(&mut self) -> Result<(), Error> {
+        self.ssd1306.flush()?;
+
+        self.last_rendered = Instant::now();
+        Ok(())
     }
 
     fn set_awake(&mut self, is_awake: bool) -> Result<(), Error> {

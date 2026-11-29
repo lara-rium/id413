@@ -11,6 +11,7 @@ use crate::error::Error;
 use crate::input::{Inputs, Kind};
 use crate::screen::Screen;
 use crate::screen::medication::Medication;
+use alloc::borrow::ToOwned as _;
 use core::panic::PanicInfo;
 use esp_hal::clock::CpuClock;
 use esp_hal::i2c;
@@ -26,7 +27,6 @@ pub struct App {
 }
 
 impl App {
-    #[expect(clippy::large_stack_frames)]
     fn new() -> Self {
         let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
 
@@ -38,7 +38,7 @@ impl App {
                     .with_sda(peripherals.GPIO7),
             ),
             inputs: Inputs::new(peripherals.GPIO4, peripherals.GPIO1, peripherals.GPIO3),
-            screen_kind: screen::Kind::Medication(Medication::new('a')),
+            screen_kind: screen::Kind::Medication(Medication::new("A".to_owned())),
         }
     }
 
@@ -62,7 +62,6 @@ fn panic(panic_info: &PanicInfo<'_>) -> ! {
     loop {}
 }
 
-#[expect(clippy::large_stack_frames)]
 #[esp_hal::main]
 fn main() -> ! {
     rtt_target::rtt_init_print!();

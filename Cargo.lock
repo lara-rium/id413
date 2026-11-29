@@ -1498,6 +1498,7 @@ version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48f7036cfa53b3b2773dc73f52c6f4aac7a88b7d302623a2e3548e4eaea9bb74"
 dependencies = [
+ "embedded-graphics",
  "embedded-graphics-core",
 ]
 
