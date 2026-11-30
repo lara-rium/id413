@@ -62,6 +62,7 @@ impl App {
                     input::Kind::KeyHold | input::Kind::None => {}
                 }
             }
+            screen::Kind::Menu => {}
         }
 
         Ok(())
@@ -111,6 +112,7 @@ impl App {
                 draw_labels(&self.medications, active_index, &mut self.screen)?;
                 medication.draw(&mut self.screen)?;
             }
+            screen::Kind::Menu => screen::menu::draw(&mut self.screen)?,
         }
 
         self.screen.render()

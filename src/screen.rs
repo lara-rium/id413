@@ -1,5 +1,6 @@
 pub mod error;
 pub mod medication;
+pub mod menu;
 
 use crate::error::Error;
 use embedded_graphics::Drawable;
@@ -43,6 +44,7 @@ type Ssd1306 = ssd1306::Ssd1306<
 
 pub enum Kind {
     Medication { active_index: usize },
+    Menu,
 }
 
 pub struct Screen {
