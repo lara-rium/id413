@@ -101,6 +101,7 @@ pub fn draw_labels(
     let gap = 8_i32;
     #[expect(clippy::integer_division)]
     let line_extend = gap / 3_i32;
+    // TODO: set this based on bottommost point in capital letters in font
     let line_y = FONT_16_HEIGHT + 4_i32;
 
     let total_width = i32::try_from(medications.len())? * (FONT_16_WIDTH + gap) - gap;

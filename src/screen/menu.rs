@@ -14,7 +14,7 @@ pub enum Item {
 impl Item {
     const ALL: [Self; 2] = [Self::AddMedication, Self::RemoveMedication];
 
-    const fn label(&self) -> &'static str {
+    const fn label(self) -> &'static str {
         match self {
             Self::AddMedication => "İlaç ekle",
             Self::RemoveMedication => "İlaç sil",

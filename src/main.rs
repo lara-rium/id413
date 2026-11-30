@@ -9,10 +9,10 @@ extern crate alloc;
 
 use crate::error::Error;
 use crate::input::Inputs;
-use crate::screen::Screen;
 use crate::screen::medication::Medication;
-use crate::screen::menu;
+use crate::screen::{Screen, add_medication, menu};
 use alloc::borrow::ToOwned as _;
+use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::panic::PanicInfo;
@@ -66,7 +66,6 @@ impl App {
                         .update()?,
                     input::Kind::KeyHold => {
                         self.screen_kind = screen::Kind::Menu(menu::Item::AddMedication);
-                        return Ok(());
                     }
                     input::Kind::None => {}
                 }
@@ -77,17 +76,43 @@ impl App {
                 }
                 input::Kind::Key => {
                     self.screen_kind = match selected {
-                        menu::Item::AddMedication => screen::Kind::AddMedication,
+                        menu::Item::AddMedication => screen::Kind::AddMedication(0),
                         menu::Item::RemoveMedication => screen::Kind::RemoveMedication,
                     };
                 }
                 input::Kind::KeyHold => {
                     self.screen_kind = screen::Kind::Medication;
-                    return Ok(());
                 }
                 input::Kind::None => {}
             },
-            screen::Kind::AddMedication | screen::Kind::RemoveMedication => {}
+            screen::Kind::AddMedication(letter_index) => {
+                let alphabet_length = add_medication::ALPHABET.len();
+
+                match input {
+                    input::Kind::Left => {
+                        self.screen_kind = screen::Kind::AddMedication(
+                            (letter_index + alphabet_length - 1) % alphabet_length,
+                        );
+                    }
+                    input::Kind::Right => {
+                        self.screen_kind =
+                            screen::Kind::AddMedication((letter_index + 1) % alphabet_length);
+                    }
+                    input::Kind::Key => {
+                        #[expect(clippy::indexing_slicing)]
+                        let letter = add_medication::ALPHABET[letter_index];
+
+                        self.medications.push(Medication::new(letter.to_string()));
+                        self.active_medication = self.medications.len() - 1;
+                        self.screen_kind = screen::Kind::Medication;
+                    }
+                    input::Kind::KeyHold => {
+                        self.screen_kind = screen::Kind::Medication;
+                    }
+                    input::Kind::None => {}
+                }
+            }
+            screen::Kind::RemoveMedication => {}
         }
 
         Ok(())
@@ -106,6 +131,7 @@ impl App {
             ),
             inputs: Inputs::new(peripherals.GPIO4, peripherals.GPIO1, peripherals.GPIO3),
             medications: vec![
+                // TODO: don't let add if 8 medications
                 Medication::new("A".to_owned()),
                 Medication::new("B".to_owned()),
                 Medication::new("C".to_owned()),
@@ -113,7 +139,6 @@ impl App {
                 Medication::new("E".to_owned()),
                 Medication::new("F".to_owned()),
                 Medication::new("G".to_owned()),
-                Medication::new("H".to_owned()),
             ],
             screen_kind: screen::Kind::Medication,
         }
@@ -139,7 +164,10 @@ impl App {
                 medication.draw(&mut self.screen)?;
             }
             screen::Kind::Menu(selected) => menu::draw(selected, &mut self.screen)?,
-            screen::Kind::AddMedication | screen::Kind::RemoveMedication => {}
+            screen::Kind::AddMedication(letter_index) => {
+                add_medication::draw(letter_index, &mut self.screen)?;
+            }
+            screen::Kind::RemoveMedication => {}
         }
 
         self.screen.render()

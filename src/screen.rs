@@ -1,3 +1,4 @@
+pub mod add_medication;
 pub mod error;
 pub mod medication;
 pub mod menu;
@@ -43,7 +44,7 @@ type Ssd1306 = ssd1306::Ssd1306<
 >;
 
 pub enum Kind {
-    AddMedication,
+    AddMedication(usize),
     Medication,
     Menu(menu::Item),
     RemoveMedication,
