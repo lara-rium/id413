@@ -44,7 +44,8 @@ type Ssd1306 = ssd1306::Ssd1306<
 >;
 
 pub enum Kind {
-    AddMedication(usize),
+    AddMedication(u8),
+    AddMedicationFull,
     Medication,
     Menu(menu::Item),
     RemoveMedication,

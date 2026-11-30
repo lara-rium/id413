@@ -1,3 +1,10 @@
+// TODO: avoid unwraps
+// TODO: rewrite in functional
+// TODO: reserve some battery for timekeeping etc
+// TODO: implement sleep
+// TODO: add battery low indicator
+// TODO: last review
+
 #![no_std]
 #![no_main]
 
@@ -12,7 +19,7 @@ use crate::input::Inputs;
 use crate::screen::medication::Medication;
 use crate::screen::{Screen, add_medication, menu};
 use alloc::borrow::ToOwned as _;
-use alloc::string::ToString;
+use alloc::string::ToString as _;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::panic::PanicInfo;
@@ -24,6 +31,8 @@ use rtt_target::rprintln;
 use screen::medication::draw_labels;
 
 esp_bootloader_esp_idf::esp_app_desc!();
+
+const MAX_MEDICATIONS: usize = 8;
 
 pub struct App {
     active_medication: usize,
@@ -47,6 +56,7 @@ impl App {
 
         self.screen.request_redraw();
 
+        // TODO: split this up
         match self.screen_kind {
             screen::Kind::Medication => {
                 let medication_count = self.medications.len();
@@ -76,7 +86,15 @@ impl App {
                 }
                 input::Kind::Key => {
                     self.screen_kind = match selected {
-                        menu::Item::AddMedication => screen::Kind::AddMedication(0),
+                        // Block entering the letter picker once 8 medications
+                        // exist so a 9th can't be pushed.
+                        menu::Item::AddMedication => {
+                            if self.medications.len() < MAX_MEDICATIONS {
+                                screen::Kind::AddMedication(0)
+                            } else {
+                                screen::Kind::AddMedicationFull
+                            }
+                        }
                         menu::Item::RemoveMedication => screen::Kind::RemoveMedication,
                     };
                 }
@@ -99,6 +117,7 @@ impl App {
                             screen::Kind::AddMedication((letter_index + 1) % alphabet_length);
                     }
                     input::Kind::Key => {
+                        // TODO: no-op if label already exists
                         #[expect(clippy::indexing_slicing)]
                         let letter = add_medication::ALPHABET[letter_index];
 
@@ -110,6 +129,11 @@ impl App {
                         self.screen_kind = screen::Kind::Medication;
                     }
                     input::Kind::None => {}
+                }
+            }
+            screen::Kind::AddMedicationFull => {
+                if matches!(input, input::Kind::Key | input::Kind::KeyHold) {
+                    self.screen_kind = screen::Kind::Medication;
                 }
             }
             screen::Kind::RemoveMedication => {}
@@ -131,7 +155,6 @@ impl App {
             ),
             inputs: Inputs::new(peripherals.GPIO4, peripherals.GPIO1, peripherals.GPIO3),
             medications: vec![
-                // TODO: don't let add if 8 medications
                 Medication::new("A".to_owned()),
                 Medication::new("B".to_owned()),
                 Medication::new("C".to_owned()),
@@ -167,6 +190,7 @@ impl App {
             screen::Kind::AddMedication(letter_index) => {
                 add_medication::draw(letter_index, &mut self.screen)?;
             }
+            screen::Kind::AddMedicationFull => add_medication::draw_full_error(&mut self.screen)?,
             screen::Kind::RemoveMedication => {}
         }
 
