@@ -5,7 +5,7 @@ pub mod menu;
 
 use crate::error::Error;
 use buoyant::layout::Alignment;
-use buoyant::view::prelude::{AsDrawable as _, Rectangle, View, ViewModifier as _};
+use buoyant::view::prelude::{AsDrawable as _, HStack, Rectangle, Text, View, ViewModifier as _};
 use embedded_graphics::Drawable as _;
 use embedded_graphics::geometry::OriginDimensions as _;
 use embedded_graphics::pixelcolor::BinaryColor;
@@ -32,12 +32,18 @@ type Ssd1306 = ssd1306::Ssd1306<
 
 #[derive(Clone, Copy)]
 pub enum Kind {
-    AddMedication(u8),
     AddMedicationDuplicate(u8),
     AddMedicationFull,
+    LabelPicker(LabelPickerMode, u8),
     Medication,
     Menu(menu::Item),
-    RemoveMedication,
+    NoMedications,
+}
+
+#[derive(Clone, Copy)]
+pub enum LabelPickerMode {
+    Add,
+    Remove,
 }
 
 pub struct Screen {
@@ -72,6 +78,14 @@ pub fn init(i2c: I2c<'static, Blocking>) -> Screen {
 #[must_use]
 pub const fn is_awake(screen: &Screen) -> bool {
     screen.is_awake
+}
+
+#[must_use]
+pub fn label_picker_view(label: &str) -> impl View<BinaryColor, ()> {
+    HStack::new((
+        Text::new("İlaç harfi: ", &FONT_16),
+        underlined(Text::new(label, &FONT_16)),
+    ))
 }
 
 pub fn render<T>(screen: &mut Screen, view: T) -> Result<(), Error>

@@ -1,8 +1,10 @@
 use crate::MAX_MEDICATIONS;
 use crate::error::Error;
 use crate::screen::{self, FONT_16, FONT_24};
+use alloc::borrow::ToOwned as _;
 use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
 use buoyant::if_view;
 use buoyant::layout::HorizontalAlignment;
 use buoyant::view::prelude::{ForEach, Spacer, Text, VStack, View, ViewModifier as _};
@@ -24,9 +26,32 @@ const OFFSET: UtcOffset = {
     offset
 };
 
+pub enum AddOutcome {
+    Added,
+    Duplicate,
+}
+
 pub struct Medication {
     datetime: OffsetDateTime,
     label: String,
+}
+
+pub enum RemoveOutcome {
+    Empty,
+    Remaining,
+}
+
+#[must_use]
+pub fn add(medications: &mut Vec<Medication>, label: &str) -> AddOutcome {
+    if medications
+        .iter()
+        .any(|existing_medication| existing_medication.label == label)
+    {
+        AddOutcome::Duplicate
+    } else {
+        medications.push(create(label.to_owned()));
+        AddOutcome::Added
+    }
 }
 
 #[must_use]
@@ -49,6 +74,17 @@ fn now() -> Result<OffsetDateTime, Error> {
             .try_into()?,
     )?
     .to_offset(OFFSET))
+}
+
+#[must_use]
+pub fn remove(medications: &mut Vec<Medication>, index: usize) -> RemoveOutcome {
+    medications.remove(index);
+
+    if medications.is_empty() {
+        RemoveOutcome::Empty
+    } else {
+        RemoveOutcome::Remaining
+    }
 }
 
 pub fn update(medication: &mut Medication) -> Result<(), Error> {
