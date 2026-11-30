@@ -1,9 +1,7 @@
 use crate::error::Error;
-use crate::screen::{self, FONT_16, FONT_16_HEIGHT, Screen};
-use embedded_graphics::geometry::{Dimensions as _, Point};
-use embedded_graphics::pixelcolor::BinaryColor;
-use embedded_graphics::primitives::{Line, Primitive as _, PrimitiveStyle};
-use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
+use crate::screen::{self, FONT_16, Screen};
+use buoyant::if_view;
+use buoyant::view::prelude::{ForEach, Text};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub enum Item {
@@ -31,39 +29,16 @@ impl Item {
 }
 
 pub fn draw(selected: Item, screen: &mut Screen) -> Result<(), Error> {
-    let gap = 24_i32;
-    let total_height = i32::try_from(Item::ALL.len())? * (FONT_16_HEIGHT + gap) - gap;
+    let view = ForEach::<{ Item::ALL.len() }>::new_vertical(&Item::ALL, |item| {
+        let text = Text::new(item.label(), &FONT_16);
 
-    #[expect(clippy::integer_division)]
-    let center_x = screen::WIDTH / 2_i32 - 1_i32;
-    #[expect(clippy::integer_division)]
-    let mut top = (screen::HEIGHT - total_height) / 2_i32;
+        if_view!((*item == selected) {
+            screen::underlined(text)
+        } else {
+            text
+        })
+    })
+    .with_spacing(16);
 
-    for item in Item::ALL {
-        let text = Text::with_text_style(
-            item.label(),
-            Point::new(center_x, top),
-            FONT_16,
-            TextStyleBuilder::new()
-                .alignment(Alignment::Center)
-                .baseline(Baseline::Top)
-                .build(),
-        );
-        screen.draw(&text)?;
-
-        if item == selected {
-            let bounding_box = text.bounding_box();
-            let line_y = top + FONT_16_HEIGHT + 8_i32;
-            let line = Line::new(
-                Point::new(bounding_box.top_left.x, line_y),
-                Point::new(bounding_box.bottom_right().unwrap().x, line_y),
-            )
-            .into_styled(PrimitiveStyle::with_stroke(BinaryColor::On, 2));
-            screen.draw(&line)?;
-        }
-
-        top += FONT_16_HEIGHT + gap;
-    }
-
-    Ok(())
+    screen.draw(view)
 }

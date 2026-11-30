@@ -4,7 +4,10 @@ pub mod medication;
 pub mod menu;
 
 use crate::error::Error;
-use embedded_graphics::Drawable;
+use buoyant::layout::Alignment;
+use buoyant::view::prelude::{AsDrawable as _, Rectangle, View, ViewModifier as _};
+use embedded_graphics::Drawable as _;
+use embedded_graphics::geometry::OriginDimensions as _;
 use embedded_graphics::pixelcolor::BinaryColor;
 use esp_hal::Blocking;
 use esp_hal::i2c::master::I2c;
@@ -12,30 +15,14 @@ use esp_hal::time::Instant;
 use ssd1306::{
     I2CDisplayInterface,
     mode::{BufferedGraphicsMode, DisplayConfig as _},
-    prelude::{DisplayRotation, DisplaySize as _, DisplaySize128x64, I2CInterface},
+    prelude::{DisplayRotation, DisplaySize128x64, I2CInterface},
 };
-use u8g2_fonts::types::VerticalPosition;
-use u8g2_fonts::{FontRenderer, U8g2TextStyle};
+use u8g2_fonts::FontRenderer;
 
-pub const HEIGHT: i32 = DisplaySize128x64::HEIGHT as i32;
-pub const WIDTH: i32 = DisplaySize128x64::WIDTH as i32;
-
-const FONT_24: &TextStyle = &U8g2TextStyle::from_renderer(
-    FontRenderer::new_from_raw_data(include_bytes!("../assets/font_24.u8g2font")),
-    BinaryColor::On,
-);
-
-const FONT_16_RENDERER: FontRenderer =
+const FONT_24: FontRenderer =
+    FontRenderer::new_from_raw_data(include_bytes!("../assets/font_24.u8g2font"));
+const FONT_16: FontRenderer =
     FontRenderer::new_from_raw_data(include_bytes!("../assets/font_16.u8g2font"));
-const FONT_16_HEIGHT: i32 = FONT_16_RENDERER.get_ascent() as i32;
-const FONT_16_WIDTH: i32 = FONT_16_RENDERER
-    .get_font_bounding_box(VerticalPosition::Top)
-    .size
-    .width
-    .cast_signed();
-const FONT_16: &TextStyle = &U8g2TextStyle::from_renderer(FONT_16_RENDERER, BinaryColor::On);
-
-type TextStyle = U8g2TextStyle<BinaryColor>;
 
 type Ssd1306 = ssd1306::Ssd1306<
     I2CInterface<I2c<'static, Blocking>>,
@@ -64,11 +51,16 @@ impl Screen {
         self.ssd1306.clear_buffer();
     }
 
-    fn draw<T>(&mut self, drawable: &T) -> Result<T::Output, Error>
+    fn draw<T>(&mut self, view: T) -> Result<(), Error>
     where
-        T: Drawable<Color = BinaryColor>,
+        T: View<BinaryColor, ()>,
     {
-        Ok(drawable.draw(&mut self.ssd1306)?)
+        view.flex_frame()
+            .with_infinite_max_dimensions()
+            .as_drawable(self.ssd1306.size(), BinaryColor::On, &mut ())
+            .draw(&mut self.ssd1306)?;
+
+        Ok(())
     }
 
     #[must_use]
@@ -124,6 +116,7 @@ impl Screen {
         Ok(())
     }
 
+    // TODO: only sleep after lack of interaction for 30 secs. not always
     pub fn tick(&mut self) -> Result<(), Error> {
         if self.last_wake.elapsed().as_secs() >= 30 && self.is_awake {
             self.set_awake(false)?;
@@ -138,4 +131,8 @@ impl Screen {
         self.set_awake(true)?;
         Ok(())
     }
+}
+
+fn underlined(view: impl View<BinaryColor, ()>) -> impl View<BinaryColor, ()> {
+    view.overlay(Alignment::Bottom, Rectangle.frame().with_height(2))
 }

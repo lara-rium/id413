@@ -17,7 +17,7 @@ extern crate alloc;
 use crate::error::Error;
 use crate::input::Inputs;
 use crate::screen::medication::Medication;
-use crate::screen::{Screen, add_medication, menu};
+use crate::screen::{Screen, add_medication, medication, menu};
 use alloc::borrow::ToOwned as _;
 use alloc::string::ToString as _;
 use alloc::vec;
@@ -28,11 +28,10 @@ use esp_hal::i2c;
 use esp_hal::i2c::master::I2c;
 use esp_hal::time::Duration;
 use rtt_target::rprintln;
-use screen::medication::draw_labels;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
-const MAX_MEDICATIONS: usize = 8;
+pub const MAX_MEDICATIONS: usize = 8;
 
 pub struct App {
     active_medication: usize,
@@ -86,8 +85,6 @@ impl App {
                 }
                 input::Kind::Key => {
                     self.screen_kind = match selected {
-                        // Block entering the letter picker once 8 medications
-                        // exist so a 9th can't be pushed.
                         menu::Item::AddMedication => {
                             if self.medications.len() < MAX_MEDICATIONS {
                                 screen::Kind::AddMedication(0)
@@ -104,11 +101,12 @@ impl App {
                 input::Kind::None => {}
             },
             screen::Kind::AddMedication(letter_index) => {
-                let alphabet_length = add_medication::ALPHABET.len();
+                let alphabet_length = u8::try_from(add_medication::ALPHABET.len())?;
 
                 match input {
                     input::Kind::Left => {
                         self.screen_kind = screen::Kind::AddMedication(
+                            // TODO: extract this indexing math
                             (letter_index + alphabet_length - 1) % alphabet_length,
                         );
                     }
@@ -119,7 +117,7 @@ impl App {
                     input::Kind::Key => {
                         // TODO: no-op if label already exists
                         #[expect(clippy::indexing_slicing)]
-                        let letter = add_medication::ALPHABET[letter_index];
+                        let letter = add_medication::ALPHABET[usize::from(letter_index)];
 
                         self.medications.push(Medication::new(letter.to_string()));
                         self.active_medication = self.medications.len() - 1;
@@ -178,17 +176,11 @@ impl App {
 
         match self.screen_kind {
             screen::Kind::Medication => {
-                let medication = self
-                    .medications
-                    .get(self.active_medication)
-                    .ok_or(Error::MedicationIndexOutOfBounds)?;
-
-                draw_labels(&self.medications, self.active_medication, &mut self.screen)?;
-                medication.draw(&mut self.screen)?;
+                medication::draw(&self.medications, self.active_medication, &mut self.screen)?;
             }
             screen::Kind::Menu(selected) => menu::draw(selected, &mut self.screen)?,
             screen::Kind::AddMedication(letter_index) => {
-                add_medication::draw(letter_index, &mut self.screen)?;
+                add_medication::draw(usize::from(letter_index), &mut self.screen)?;
             }
             screen::Kind::AddMedicationFull => add_medication::draw_full_error(&mut self.screen)?,
             screen::Kind::RemoveMedication => {}
