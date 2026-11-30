@@ -27,7 +27,6 @@ const BUILD_SINCE_EPOCH: Duration = {
 pub struct Medication {
     datetime: OffsetDateTime,
     label: String,
-    previous_datetime: OffsetDateTime,
 }
 
 impl Medication {
@@ -85,12 +84,7 @@ impl Medication {
         Self {
             label,
             datetime: now - SignedDuration::days(2),
-            previous_datetime: now,
         }
-    }
-
-    pub const fn undo(&mut self) {
-        self.datetime = self.previous_datetime;
     }
 
     pub fn update(&mut self) -> Result<(), Error> {

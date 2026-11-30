@@ -43,8 +43,10 @@ type Ssd1306 = ssd1306::Ssd1306<
 >;
 
 pub enum Kind {
-    Medication { active_index: usize },
-    Menu,
+    AddMedication,
+    Medication,
+    Menu(menu::Item),
+    RemoveMedication,
 }
 
 pub struct Screen {

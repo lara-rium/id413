@@ -11,6 +11,7 @@ use crate::error::Error;
 use crate::input::Inputs;
 use crate::screen::Screen;
 use crate::screen::medication::Medication;
+use crate::screen::menu;
 use alloc::borrow::ToOwned as _;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -25,6 +26,7 @@ use screen::medication::draw_labels;
 esp_bootloader_esp_idf::esp_app_desc!();
 
 pub struct App {
+    active_medication: usize,
     inputs: Inputs,
     medications: Vec<Medication>,
     screen: Screen,
@@ -45,24 +47,47 @@ impl App {
 
         self.screen.request_redraw();
 
-        match &mut self.screen_kind {
-            screen::Kind::Medication { active_index } => {
+        match self.screen_kind {
+            screen::Kind::Medication => {
                 let medication_count = self.medications.len();
 
                 match input {
-                    input::Kind::Right => *active_index = (*active_index + 1) % medication_count,
+                    input::Kind::Right => {
+                        self.active_medication = (self.active_medication + 1) % medication_count;
+                    }
                     input::Kind::Left => {
-                        *active_index = (*active_index + medication_count - 1) % medication_count;
+                        self.active_medication =
+                            (self.active_medication + medication_count - 1) % medication_count;
                     }
                     input::Kind::Key => self
                         .medications
-                        .get_mut(*active_index)
+                        .get_mut(self.active_medication)
                         .ok_or(Error::MedicationIndexOutOfBounds)?
                         .update()?,
-                    input::Kind::KeyHold | input::Kind::None => {}
+                    input::Kind::KeyHold => {
+                        self.screen_kind = screen::Kind::Menu(menu::Item::AddMedication);
+                        return Ok(());
+                    }
+                    input::Kind::None => {}
                 }
             }
-            screen::Kind::Menu => {}
+            screen::Kind::Menu(selected) => match input {
+                input::Kind::Left | input::Kind::Right => {
+                    self.screen_kind = screen::Kind::Menu(selected.toggle());
+                }
+                input::Kind::Key => {
+                    self.screen_kind = match selected {
+                        menu::Item::AddMedication => screen::Kind::AddMedication,
+                        menu::Item::RemoveMedication => screen::Kind::RemoveMedication,
+                    };
+                }
+                input::Kind::KeyHold => {
+                    self.screen_kind = screen::Kind::Medication;
+                    return Ok(());
+                }
+                input::Kind::None => {}
+            },
+            screen::Kind::AddMedication | screen::Kind::RemoveMedication => {}
         }
 
         Ok(())
@@ -72,6 +97,7 @@ impl App {
         let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
 
         Self {
+            active_medication: 0,
             screen: Screen::new(
                 I2c::new(peripherals.I2C0, i2c::master::Config::default())
                     .unwrap()
@@ -89,7 +115,7 @@ impl App {
                 Medication::new("G".to_owned()),
                 Medication::new("H".to_owned()),
             ],
-            screen_kind: screen::Kind::Medication { active_index: 0 },
+            screen_kind: screen::Kind::Medication,
         }
     }
 
@@ -103,16 +129,17 @@ impl App {
         self.screen.clear();
 
         match self.screen_kind {
-            screen::Kind::Medication { active_index } => {
+            screen::Kind::Medication => {
                 let medication = self
                     .medications
-                    .get(active_index)
+                    .get(self.active_medication)
                     .ok_or(Error::MedicationIndexOutOfBounds)?;
 
-                draw_labels(&self.medications, active_index, &mut self.screen)?;
+                draw_labels(&self.medications, self.active_medication, &mut self.screen)?;
                 medication.draw(&mut self.screen)?;
             }
-            screen::Kind::Menu => screen::menu::draw(&mut self.screen)?,
+            screen::Kind::Menu(selected) => menu::draw(selected, &mut self.screen)?,
+            screen::Kind::AddMedication | screen::Kind::RemoveMedication => {}
         }
 
         self.screen.render()
