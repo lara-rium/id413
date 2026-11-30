@@ -1,5 +1,4 @@
 // TODO: avoid unwraps
-// TODO: rewrite in functional
 // TODO: reserve some battery for timekeeping etc
 // TODO: implement sleep
 // TODO: add battery low indicator
@@ -22,18 +21,18 @@ use alloc::borrow::ToOwned as _;
 use alloc::string::ToString as _;
 use alloc::vec;
 use alloc::vec::Vec;
+use buoyant::view::prelude::EmptyView;
 use core::panic::PanicInfo;
 use esp_hal::clock::CpuClock;
 use esp_hal::i2c;
 use esp_hal::i2c::master::I2c;
-use esp_hal::time::Duration;
 use rtt_target::rprintln;
 
 esp_bootloader_esp_idf::esp_app_desc!();
 
 pub const MAX_MEDICATIONS: usize = 8;
 
-pub struct App {
+struct App {
     active_medication: usize,
     inputs: Inputs,
     medications: Vec<Medication>,
@@ -41,162 +40,176 @@ pub struct App {
     screen_kind: screen::Kind,
 }
 
-impl App {
-    fn handle_input(&mut self) -> Result<(), Error> {
-        let input = self.inputs.pressed();
+fn handle_add_medication_input(
+    app: &mut App,
+    letter_index: u8,
+    input: input::Kind,
+) -> Result<(), Error> {
+    let alphabet_length = u8::try_from(add_medication::ALPHABET.len())?;
 
-        if input == input::Kind::None {
-            return Ok(());
+    match input {
+        input::Kind::Left => {
+            app.screen_kind = screen::Kind::AddMedication(
+                // TODO: extract this indexing math
+                (letter_index + alphabet_length - 1) % alphabet_length,
+            );
         }
-
-        if !self.screen.is_awake() {
-            return self.screen.wake();
+        input::Kind::Right => {
+            app.screen_kind = screen::Kind::AddMedication((letter_index + 1) % alphabet_length);
         }
+        input::Kind::Key => {
+            // TODO: no-op if label already exists
+            #[expect(clippy::indexing_slicing)]
+            let letter = add_medication::ALPHABET[usize::from(letter_index)];
 
-        self.screen.request_redraw();
-
-        // TODO: split this up
-        match self.screen_kind {
-            screen::Kind::Medication => {
-                let medication_count = self.medications.len();
-
-                match input {
-                    input::Kind::Right => {
-                        self.active_medication = (self.active_medication + 1) % medication_count;
-                    }
-                    input::Kind::Left => {
-                        self.active_medication =
-                            (self.active_medication + medication_count - 1) % medication_count;
-                    }
-                    input::Kind::Key => self
-                        .medications
-                        .get_mut(self.active_medication)
-                        .ok_or(Error::MedicationIndexOutOfBounds)?
-                        .update()?,
-                    input::Kind::KeyHold => {
-                        self.screen_kind = screen::Kind::Menu(menu::Item::AddMedication);
-                    }
-                    input::Kind::None => {}
-                }
-            }
-            screen::Kind::Menu(selected) => match input {
-                input::Kind::Left | input::Kind::Right => {
-                    self.screen_kind = screen::Kind::Menu(selected.toggle());
-                }
-                input::Kind::Key => {
-                    self.screen_kind = match selected {
-                        menu::Item::AddMedication => {
-                            if self.medications.len() < MAX_MEDICATIONS {
-                                screen::Kind::AddMedication(0)
-                            } else {
-                                screen::Kind::AddMedicationFull
-                            }
-                        }
-                        menu::Item::RemoveMedication => screen::Kind::RemoveMedication,
-                    };
-                }
-                input::Kind::KeyHold => {
-                    self.screen_kind = screen::Kind::Medication;
-                }
-                input::Kind::None => {}
-            },
-            screen::Kind::AddMedication(letter_index) => {
-                let alphabet_length = u8::try_from(add_medication::ALPHABET.len())?;
-
-                match input {
-                    input::Kind::Left => {
-                        self.screen_kind = screen::Kind::AddMedication(
-                            // TODO: extract this indexing math
-                            (letter_index + alphabet_length - 1) % alphabet_length,
-                        );
-                    }
-                    input::Kind::Right => {
-                        self.screen_kind =
-                            screen::Kind::AddMedication((letter_index + 1) % alphabet_length);
-                    }
-                    input::Kind::Key => {
-                        // TODO: no-op if label already exists
-                        #[expect(clippy::indexing_slicing)]
-                        let letter = add_medication::ALPHABET[usize::from(letter_index)];
-
-                        self.medications.push(Medication::new(letter.to_string()));
-                        self.active_medication = self.medications.len() - 1;
-                        self.screen_kind = screen::Kind::Medication;
-                    }
-                    input::Kind::KeyHold => {
-                        self.screen_kind = screen::Kind::Medication;
-                    }
-                    input::Kind::None => {}
-                }
-            }
-            screen::Kind::AddMedicationFull => {
-                if matches!(input, input::Kind::Key | input::Kind::KeyHold) {
-                    self.screen_kind = screen::Kind::Medication;
-                }
-            }
-            screen::Kind::RemoveMedication => {}
+            app.medications.push(medication::create(letter.to_string()));
+            app.active_medication = app.medications.len() - 1;
+            app.screen_kind = screen::Kind::Medication;
         }
-
-        Ok(())
+        input::Kind::KeyHold => {
+            app.screen_kind = screen::Kind::Medication;
+        }
+        input::Kind::None => {}
     }
 
-    fn new() -> Self {
-        let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
+    Ok(())
+}
 
-        Self {
-            active_medication: 0,
-            screen: Screen::new(
-                I2c::new(peripherals.I2C0, i2c::master::Config::default())
-                    .unwrap()
-                    .with_scl(peripherals.GPIO6)
-                    .with_sda(peripherals.GPIO7),
-            ),
-            inputs: Inputs::new(peripherals.GPIO4, peripherals.GPIO1, peripherals.GPIO3),
-            medications: vec![
-                Medication::new("A".to_owned()),
-                Medication::new("B".to_owned()),
-                Medication::new("C".to_owned()),
-                Medication::new("D".to_owned()),
-                Medication::new("E".to_owned()),
-                Medication::new("F".to_owned()),
-                Medication::new("G".to_owned()),
-            ],
-            screen_kind: screen::Kind::Medication,
-        }
+fn handle_input(app: &mut App) -> Result<(), Error> {
+    let input = input::read(&mut app.inputs);
+
+    if input == input::Kind::None {
+        return Ok(());
     }
 
-    fn render(&mut self) -> Result<(), Error> {
-        if !self.screen.needs_redraw()
-            && self.screen.last_rendered().elapsed() < Duration::from_secs(1)
-        {
-            return Ok(());
+    if !screen::is_awake(&app.screen) {
+        return screen::wake(&mut app.screen);
+    }
+
+    screen::request_redraw(&mut app.screen);
+
+    match app.screen_kind {
+        screen::Kind::Medication => handle_medication_input(app, input),
+        screen::Kind::Menu(selected) => {
+            handle_menu_input(app, selected, app.medications.len(), input);
+            Ok(())
         }
-
-        self.screen.clear();
-
-        match self.screen_kind {
-            screen::Kind::Medication => {
-                medication::draw(&self.medications, self.active_medication, &mut self.screen)?;
+        screen::Kind::AddMedication(letter_index) => {
+            handle_add_medication_input(app, letter_index, input)
+        }
+        screen::Kind::AddMedicationFull => {
+            if matches!(input, input::Kind::Key | input::Kind::KeyHold) {
+                app.screen_kind = screen::Kind::Medication;
             }
-            screen::Kind::Menu(selected) => menu::draw(selected, &mut self.screen)?,
-            screen::Kind::AddMedication(letter_index) => {
-                add_medication::draw(usize::from(letter_index), &mut self.screen)?;
-            }
-            screen::Kind::AddMedicationFull => add_medication::draw_full_error(&mut self.screen)?,
-            screen::Kind::RemoveMedication => {}
+            Ok(())
         }
+        screen::Kind::RemoveMedication => Ok(()),
+    }
+}
 
-        self.screen.render()
+fn handle_medication_input(app: &mut App, input: input::Kind) -> Result<(), Error> {
+    let medication_count = app.medications.len();
+
+    match input {
+        input::Kind::Right => {
+            app.active_medication = (app.active_medication + 1) % medication_count;
+        }
+        input::Kind::Left => {
+            app.active_medication =
+                (app.active_medication + medication_count - 1) % medication_count;
+        }
+        input::Kind::Key => {
+            let active_medication = app
+                .medications
+                .get_mut(app.active_medication)
+                .ok_or(Error::MedicationIndexOutOfBounds)?;
+            medication::update(active_medication)?;
+        }
+        input::Kind::KeyHold => {
+            app.screen_kind = screen::Kind::Menu(menu::Item::AddMedication);
+        }
+        input::Kind::None => {}
     }
 
-    fn run_iteration(&mut self) -> Result<(), Error> {
-        self.handle_input()?;
+    Ok(())
+}
 
-        self.screen.tick()?;
-        self.render()?;
+fn init() -> App {
+    let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
 
-        Ok(())
+    App {
+        active_medication: 0,
+        inputs: input::init(peripherals.GPIO4, peripherals.GPIO1, peripherals.GPIO3),
+        medications: vec![
+            medication::create("A".to_owned()),
+            medication::create("B".to_owned()),
+            medication::create("C".to_owned()),
+            medication::create("D".to_owned()),
+            medication::create("E".to_owned()),
+            medication::create("F".to_owned()),
+            medication::create("G".to_owned()),
+        ],
+        screen: screen::init(
+            I2c::new(peripherals.I2C0, i2c::master::Config::default())
+                .unwrap()
+                .with_scl(peripherals.GPIO6)
+                .with_sda(peripherals.GPIO7),
+        ),
+        screen_kind: screen::Kind::Medication,
     }
+}
+
+const fn handle_menu_input(
+    app: &mut App,
+    selected: menu::Item,
+    medication_count: usize,
+    input: input::Kind,
+) {
+    match input {
+        input::Kind::Left | input::Kind::Right => {
+            app.screen_kind = screen::Kind::Menu(menu::toggle(selected));
+        }
+        input::Kind::Key => match selected {
+            menu::Item::AddMedication => {
+                if medication_count < MAX_MEDICATIONS {
+                    app.screen_kind = screen::Kind::AddMedication(0);
+                } else {
+                    app.screen_kind = screen::Kind::AddMedicationFull;
+                }
+            }
+            menu::Item::RemoveMedication => app.screen_kind = screen::Kind::RemoveMedication,
+        },
+        input::Kind::KeyHold => app.screen_kind = screen::Kind::Medication,
+        input::Kind::None => app.screen_kind = screen::Kind::Menu(selected),
+    }
+}
+
+fn render(app: &mut App) -> Result<(), Error> {
+    if !screen::should_render(&app.screen) {
+        return Ok(());
+    }
+
+    match app.screen_kind {
+        screen::Kind::Medication => {
+            let view = medication::view(&app.medications, app.active_medication)?;
+            screen::render(&mut app.screen, view)
+        }
+        screen::Kind::Menu(selected) => screen::render(&mut app.screen, menu::view(selected)),
+        screen::Kind::AddMedication(letter_index) => screen::render(
+            &mut app.screen,
+            add_medication::view(usize::from(letter_index)),
+        ),
+        screen::Kind::AddMedicationFull => {
+            screen::render(&mut app.screen, add_medication::medications_full_view())
+        }
+        screen::Kind::RemoveMedication => screen::render(&mut app.screen, EmptyView),
+    }
+}
+
+fn run_iteration(app: &mut App) -> Result<(), Error> {
+    handle_input(app)?;
+    screen::tick(&mut app.screen)?;
+    render(app)
 }
 
 #[panic_handler]
@@ -210,17 +223,14 @@ fn main() -> ! {
     rtt_target::rtt_init_print!();
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 66320);
 
-    let mut app = App::new();
+    let mut app = init();
 
     loop {
-        if let Err(error) = app.run_iteration() {
+        if let Err(error) = run_iteration(&mut app) {
             rprintln!("{error}");
 
-            app.screen.clear();
-
             #[expect(unused_variables)]
-            if let Err(render_error) =
-                screen::error::draw(&error, &mut app.screen).and_then(|()| app.screen.render())
+            if let Err(render_error) = screen::render(&mut app.screen, screen::error::view(&error))
             {
                 rprintln!("{render_error}");
             }
