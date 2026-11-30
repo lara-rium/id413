@@ -40,22 +40,29 @@ struct App {
     screen_kind: screen::Kind,
 }
 
+fn cycle_index(index: usize, length: usize, input: input::Kind) -> Result<usize, Error> {
+    let offset = if input == input::Kind::Left { -1 } else { 1 };
+
+    Ok((index + length)
+        .checked_add_signed(offset)
+        .ok_or(Error::IndexOverflow)?
+        % length)
+}
+
 fn handle_add_medication_input(
     app: &mut App,
     letter_index: u8,
     input: input::Kind,
 ) -> Result<(), Error> {
-    let alphabet_length = u8::try_from(add_medication::ALPHABET.len())?;
-
     match input {
-        input::Kind::Left => {
-            app.screen_kind = screen::Kind::AddMedication(
-                // TODO: extract this indexing math
-                (letter_index + alphabet_length - 1) % alphabet_length,
-            );
-        }
-        input::Kind::Right => {
-            app.screen_kind = screen::Kind::AddMedication((letter_index + 1) % alphabet_length);
+        input::Kind::Left | input::Kind::Right => {
+            // `?` propagates `Error::IndexOverflow` instead of unwrapping.
+            let next_index = cycle_index(
+                usize::from(letter_index),
+                add_medication::ALPHABET.len(),
+                input,
+            )?;
+            app.screen_kind = screen::Kind::AddMedication(u8::try_from(next_index)?);
         }
         input::Kind::Key => {
             // TODO: no-op if label already exists
@@ -108,15 +115,11 @@ fn handle_input(app: &mut App) -> Result<(), Error> {
 }
 
 fn handle_medication_input(app: &mut App, input: input::Kind) -> Result<(), Error> {
-    let medication_count = app.medications.len();
-
     match input {
-        input::Kind::Right => {
-            app.active_medication = (app.active_medication + 1) % medication_count;
-        }
-        input::Kind::Left => {
+        input::Kind::Left | input::Kind::Right => {
+            // `?` propagates `Error::IndexOverflow` instead of unwrapping.
             app.active_medication =
-                (app.active_medication + medication_count - 1) % medication_count;
+                cycle_index(app.active_medication, app.medications.len(), input)?;
         }
         input::Kind::Key => {
             let active_medication = app
