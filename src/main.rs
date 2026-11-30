@@ -16,7 +16,7 @@ extern crate alloc;
 use crate::error::Error;
 use crate::input::Inputs;
 use crate::screen::medication::Medication;
-use crate::screen::{LabelPickerMode, Screen, add_medication, medication, menu};
+use crate::screen::{Screen, add_medication, label_picker, medication, menu};
 use alloc::borrow::ToOwned as _;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -72,7 +72,7 @@ fn handle_input(app: &mut App) -> Result<(), Error> {
         }
         screen::Kind::AddMedicationDuplicate(letter_index) => match input {
             input::Kind::Key => {
-                app.screen_kind = screen::Kind::LabelPicker(LabelPickerMode::Add, letter_index);
+                app.screen_kind = screen::Kind::LabelPicker(label_picker::Mode::Add, letter_index);
             }
             input::Kind::KeyHold => {
                 app.screen_kind = screen::Kind::Medication;
@@ -96,22 +96,22 @@ fn handle_input(app: &mut App) -> Result<(), Error> {
 
 fn handle_label_picker_input(
     app: &mut App,
-    mode: LabelPickerMode,
+    mode: label_picker::Mode,
     index: u8,
     input: input::Kind,
 ) -> Result<(), Error> {
     match input {
         input::Kind::Left | input::Kind::Right => {
             let length = match mode {
-                LabelPickerMode::Add => add_medication::ALPHABET.len(),
-                LabelPickerMode::Remove => app.medications.len(),
+                label_picker::Mode::Add => add_medication::ALPHABET.len(),
+                label_picker::Mode::Remove => app.medications.len(),
             };
 
             let next_index = cycle_index(usize::from(index), length, input)?;
             app.screen_kind = screen::Kind::LabelPicker(mode, u8::try_from(next_index)?);
         }
         input::Kind::Key => match mode {
-            LabelPickerMode::Add => {
+            label_picker::Mode::Add => {
                 #[expect(clippy::indexing_slicing)]
                 let label = add_medication::ALPHABET[usize::from(index)];
 
@@ -125,7 +125,7 @@ fn handle_label_picker_input(
                     }
                 }
             }
-            LabelPickerMode::Remove => {
+            label_picker::Mode::Remove => {
                 match medication::remove(&mut app.medications, usize::from(index)) {
                     medication::RemoveOutcome::Remaining => {
                         app.active_medication = 0;
@@ -206,13 +206,13 @@ const fn handle_menu_input(
         input::Kind::Key => match selected {
             menu::Item::AddMedication => {
                 if medication_count < MAX_MEDICATIONS {
-                    app.screen_kind = screen::Kind::LabelPicker(LabelPickerMode::Add, 0);
+                    app.screen_kind = screen::Kind::LabelPicker(label_picker::Mode::Add, 0);
                 } else {
                     app.screen_kind = screen::Kind::AddMedicationFull;
                 }
             }
             menu::Item::RemoveMedication => {
-                app.screen_kind = screen::Kind::LabelPicker(LabelPickerMode::Remove, 0);
+                app.screen_kind = screen::Kind::LabelPicker(label_picker::Mode::Remove, 0);
             }
         },
         input::Kind::KeyHold => app.screen_kind = screen::Kind::Medication,
@@ -233,12 +233,12 @@ fn render(app: &mut App) -> Result<(), Error> {
         screen::Kind::Menu(selected) => screen::render(&mut app.screen, menu::view(selected)),
         screen::Kind::LabelPicker(mode, index) => {
             let label = match mode {
-                LabelPickerMode::Add =>
+                label_picker::Mode::Add =>
                 {
                     #[expect(clippy::indexing_slicing)]
                     add_medication::ALPHABET[usize::from(index)]
                 }
-                LabelPickerMode::Remove => {
+                label_picker::Mode::Remove => {
                     let selected_medication = app
                         .medications
                         .get(usize::from(index))
@@ -248,7 +248,7 @@ fn render(app: &mut App) -> Result<(), Error> {
                 }
             };
 
-            screen::render(&mut app.screen, screen::label_picker_view(label))
+            screen::render(&mut app.screen, label_picker::view(label))
         }
         screen::Kind::AddMedicationDuplicate(_) => {
             screen::render(&mut app.screen, add_medication::duplicate_label_view())

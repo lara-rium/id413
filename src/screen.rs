@@ -1,11 +1,14 @@
 pub mod add_medication;
 pub mod error;
+pub mod label_picker;
 pub mod medication;
 pub mod menu;
 
 use crate::error::Error;
 use buoyant::layout::Alignment;
-use buoyant::view::prelude::{AsDrawable as _, HStack, Rectangle, Text, View, ViewModifier as _};
+use buoyant::view::prelude::{
+    AsDrawable as _, HorizontalTextAlignment, Rectangle, Text, View, ViewModifier as _,
+};
 use embedded_graphics::Drawable as _;
 use embedded_graphics::geometry::OriginDimensions as _;
 use embedded_graphics::pixelcolor::BinaryColor;
@@ -34,16 +37,10 @@ type Ssd1306 = ssd1306::Ssd1306<
 pub enum Kind {
     AddMedicationDuplicate(u8),
     AddMedicationFull,
-    LabelPicker(LabelPickerMode, u8),
+    LabelPicker(label_picker::Mode, u8),
     Medication,
     Menu(menu::Item),
     NoMedications,
-}
-
-#[derive(Clone, Copy)]
-pub enum LabelPickerMode {
-    Add,
-    Remove,
 }
 
 pub struct Screen {
@@ -81,11 +78,8 @@ pub const fn is_awake(screen: &Screen) -> bool {
 }
 
 #[must_use]
-pub fn label_picker_view(label: &str) -> impl View<BinaryColor, ()> {
-    HStack::new((
-        Text::new("İlaç harfi: ", &FONT_16),
-        underlined(Text::new(label, &FONT_16)),
-    ))
+pub fn message_view(message: &'static str) -> impl View<BinaryColor, ()> {
+    Text::new(message, &FONT_16).multiline_text_alignment(HorizontalTextAlignment::Center)
 }
 
 pub fn record_interaction(screen: &mut Screen) {

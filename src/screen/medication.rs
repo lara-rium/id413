@@ -133,11 +133,9 @@ pub fn view(
 
     let clock = VStack::new((
         if_view!((!date.is_empty()) {
-            Text::new(date, &FONT_16).with_precise_bounds()
+            Text::new(date, &FONT_16)
         }),
-        Text::new(time, &FONT_24)
-            .with_precise_bounds()
-            .flex_infinite_width(HorizontalAlignment::Center),
+        Text::new(time, &FONT_24).flex_infinite_width(HorizontalAlignment::Center),
     ))
     .with_spacing(4)
     .lazy();
