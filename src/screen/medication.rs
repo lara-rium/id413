@@ -137,7 +137,6 @@ pub fn view(
         }),
         Text::new(time, &FONT_24).flex_infinite_width(HorizontalAlignment::Center),
     ))
-    .with_spacing(4)
     .lazy();
 
     Ok(VStack::new((labels, Spacer::default(), clock)))

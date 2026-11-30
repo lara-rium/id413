@@ -16,11 +16,9 @@ extern crate alloc;
 use crate::error::Error;
 use crate::input::Inputs;
 use crate::screen::medication::Medication;
-use crate::screen::{Screen, add_medication, label_picker, medication, menu};
-use alloc::borrow::ToOwned as _;
+use crate::screen::{Screen, add_medication, label_picker, medication, menu, no_medication};
 use alloc::vec;
 use alloc::vec::Vec;
-use buoyant::view::prelude::EmptyView;
 use core::panic::PanicInfo;
 use esp_hal::clock::CpuClock;
 use esp_hal::i2c;
@@ -88,7 +86,11 @@ fn handle_input(app: &mut App) -> Result<(), Error> {
             }
             input::Kind::Left | input::Kind::Right | input::Kind::None => {}
         },
-        screen::Kind::NoMedications => {}
+        screen::Kind::NoMedications => {
+            if input == input::Kind::KeyHold {
+                app.screen_kind = screen::Kind::LabelPicker(label_picker::Mode::Add, 0);
+            }
+        }
     }
 
     Ok(())
@@ -138,7 +140,11 @@ fn handle_label_picker_input(
             }
         },
         input::Kind::KeyHold => {
-            app.screen_kind = screen::Kind::Medication;
+            app.screen_kind = if app.medications.is_empty() {
+                screen::Kind::NoMedications
+            } else {
+                screen::Kind::Medication
+            };
         }
         input::Kind::None => {}
     }
@@ -174,22 +180,14 @@ fn init() -> App {
     App {
         active_medication: 0,
         inputs: input::init(peripherals.GPIO4, peripherals.GPIO1, peripherals.GPIO3),
-        medications: vec![
-            medication::create("A".to_owned()),
-            medication::create("B".to_owned()),
-            medication::create("C".to_owned()),
-            medication::create("D".to_owned()),
-            medication::create("E".to_owned()),
-            medication::create("F".to_owned()),
-            medication::create("G".to_owned()),
-        ],
+        medications: vec![],
         screen: screen::init(
             I2c::new(peripherals.I2C0, i2c::master::Config::default())
                 .unwrap()
                 .with_scl(peripherals.GPIO6)
                 .with_sda(peripherals.GPIO7),
         ),
-        screen_kind: screen::Kind::Medication,
+        screen_kind: screen::Kind::NoMedications,
     }
 }
 
@@ -256,7 +254,7 @@ fn render(app: &mut App) -> Result<(), Error> {
         screen::Kind::AddMedicationFull => {
             screen::render(&mut app.screen, add_medication::medications_full_view())
         }
-        screen::Kind::NoMedications => screen::render(&mut app.screen, EmptyView),
+        screen::Kind::NoMedications => screen::render(&mut app.screen, no_medication::view()),
     }
 }
 

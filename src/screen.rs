@@ -3,6 +3,7 @@ pub mod error;
 pub mod label_picker;
 pub mod medication;
 pub mod menu;
+pub mod no_medication;
 
 use crate::error::Error;
 use buoyant::layout::Alignment;
@@ -77,8 +78,7 @@ pub const fn is_awake(screen: &Screen) -> bool {
     screen.is_awake
 }
 
-#[must_use]
-pub fn message_view(message: &'static str) -> impl View<BinaryColor, ()> {
+fn message_view(message: &'static str) -> impl View<BinaryColor, ()> {
     Text::new(message, &FONT_16).multiline_text_alignment(HorizontalTextAlignment::Center)
 }
 
