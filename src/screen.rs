@@ -33,6 +33,7 @@ type Ssd1306 = ssd1306::Ssd1306<
 #[derive(Clone, Copy)]
 pub enum Kind {
     AddMedication(u8),
+    AddMedicationDuplicate(u8),
     AddMedicationFull,
     Medication,
     Menu(menu::Item),

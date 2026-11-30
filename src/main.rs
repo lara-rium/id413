@@ -65,13 +65,21 @@ fn handle_add_medication_input(
             app.screen_kind = screen::Kind::AddMedication(u8::try_from(next_index)?);
         }
         input::Kind::Key => {
-            // TODO: no-op if label already exists
             #[expect(clippy::indexing_slicing)]
             let letter = add_medication::ALPHABET[usize::from(letter_index)];
+            let label = letter.to_string();
 
-            app.medications.push(medication::create(letter.to_string()));
-            app.active_medication = app.medications.len() - 1;
-            app.screen_kind = screen::Kind::Medication;
+            if app
+                .medications
+                .iter()
+                .any(|existing_medication| medication::label(existing_medication) == label)
+            {
+                app.screen_kind = screen::Kind::AddMedicationDuplicate(letter_index);
+            } else {
+                app.medications.push(medication::create(label));
+                app.active_medication = app.medications.len() - 1;
+                app.screen_kind = screen::Kind::Medication;
+            }
         }
         input::Kind::KeyHold => {
             app.screen_kind = screen::Kind::Medication;
@@ -96,22 +104,35 @@ fn handle_input(app: &mut App) -> Result<(), Error> {
     screen::request_redraw(&mut app.screen);
 
     match app.screen_kind {
-        screen::Kind::Medication => handle_medication_input(app, input),
+        screen::Kind::Medication => handle_medication_input(app, input)?,
         screen::Kind::Menu(selected) => {
             handle_menu_input(app, selected, app.medications.len(), input);
-            Ok(())
         }
         screen::Kind::AddMedication(letter_index) => {
-            handle_add_medication_input(app, letter_index, input)
+            handle_add_medication_input(app, letter_index, input)?;
         }
-        screen::Kind::AddMedicationFull => {
-            if matches!(input, input::Kind::Key | input::Kind::KeyHold) {
+        screen::Kind::AddMedicationDuplicate(letter_index) => match input {
+            input::Kind::Key => {
+                app.screen_kind = screen::Kind::AddMedication(letter_index);
+            }
+            input::Kind::KeyHold => {
                 app.screen_kind = screen::Kind::Medication;
             }
-            Ok(())
-        }
-        screen::Kind::RemoveMedication => Ok(()),
+            input::Kind::Left | input::Kind::Right | input::Kind::None => {}
+        },
+        screen::Kind::AddMedicationFull => match input {
+            input::Kind::Key => {
+                app.screen_kind = screen::Kind::Menu(menu::Item::RemoveMedication);
+            }
+            input::Kind::KeyHold => {
+                app.screen_kind = screen::Kind::Medication;
+            }
+            input::Kind::Left | input::Kind::Right | input::Kind::None => {}
+        },
+        screen::Kind::RemoveMedication => {}
     }
+
+    Ok(())
 }
 
 fn handle_medication_input(app: &mut App, input: input::Kind) -> Result<(), Error> {
@@ -202,6 +223,9 @@ fn render(app: &mut App) -> Result<(), Error> {
             &mut app.screen,
             add_medication::view(usize::from(letter_index)),
         ),
+        screen::Kind::AddMedicationDuplicate(_) => {
+            screen::render(&mut app.screen, add_medication::duplicate_label_view())
+        }
         screen::Kind::AddMedicationFull => {
             screen::render(&mut app.screen, add_medication::medications_full_view())
         }

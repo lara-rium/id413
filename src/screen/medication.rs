@@ -37,6 +37,11 @@ pub fn create(label: String) -> Medication {
     }
 }
 
+#[must_use]
+pub fn label(medication: &Medication) -> &str {
+    &medication.label
+}
+
 fn now() -> Result<OffsetDateTime, Error> {
     Ok(OffsetDateTime::from_unix_timestamp(
         (BUILD_SINCE_EPOCH + Instant::now().duration_since_epoch())
