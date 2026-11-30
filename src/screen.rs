@@ -10,18 +10,28 @@ use esp_hal::time::Instant;
 use ssd1306::{
     I2CDisplayInterface,
     mode::{BufferedGraphicsMode, DisplayConfig as _},
-    prelude::{DisplayRotation, DisplaySize128x64, I2CInterface},
+    prelude::{DisplayRotation, DisplaySize as _, DisplaySize128x64, I2CInterface},
 };
+use u8g2_fonts::types::VerticalPosition;
 use u8g2_fonts::{FontRenderer, U8g2TextStyle};
+
+pub const HEIGHT: i32 = DisplaySize128x64::HEIGHT as i32;
+pub const WIDTH: i32 = DisplaySize128x64::WIDTH as i32;
 
 const FONT_24: &TextStyle = &U8g2TextStyle::from_renderer(
     FontRenderer::new_from_raw_data(include_bytes!("../assets/font_24.u8g2font")),
     BinaryColor::On,
 );
-const FONT_16: &TextStyle = &U8g2TextStyle::from_renderer(
-    FontRenderer::new_from_raw_data(include_bytes!("../assets/font_16.u8g2font")),
-    BinaryColor::On,
-);
+
+const FONT_16_RENDERER: FontRenderer =
+    FontRenderer::new_from_raw_data(include_bytes!("../assets/font_16.u8g2font"));
+const FONT_16_HEIGHT: i32 = FONT_16_RENDERER.get_ascent() as i32;
+const FONT_16_WIDTH: i32 = FONT_16_RENDERER
+    .get_font_bounding_box(VerticalPosition::Top)
+    .size
+    .width
+    .cast_signed();
+const FONT_16: &TextStyle = &U8g2TextStyle::from_renderer(FONT_16_RENDERER, BinaryColor::On);
 
 type TextStyle = U8g2TextStyle<BinaryColor>;
 

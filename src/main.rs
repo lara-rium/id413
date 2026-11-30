@@ -83,6 +83,10 @@ impl App {
                 Medication::new("B".to_owned()),
                 Medication::new("C".to_owned()),
                 Medication::new("D".to_owned()),
+                Medication::new("E".to_owned()),
+                Medication::new("F".to_owned()),
+                Medication::new("G".to_owned()),
+                Medication::new("H".to_owned()),
             ],
             screen_kind: screen::Kind::Medication { active_index: 0 },
         }
