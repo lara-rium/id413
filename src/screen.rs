@@ -48,8 +48,8 @@ pub enum LabelPickerMode {
 
 pub struct Screen {
     is_awake: bool,
+    last_interaction: Instant,
     last_rendered: Instant,
-    last_wake: Instant,
     needs_redraw: bool,
     ssd1306: Ssd1306,
 }
@@ -68,8 +68,8 @@ pub fn init(i2c: I2c<'static, Blocking>) -> Screen {
 
     Screen {
         is_awake: true,
+        last_interaction: now,
         last_rendered: now,
-        last_wake: now,
         needs_redraw: true,
         ssd1306,
     }
@@ -86,6 +86,10 @@ pub fn label_picker_view(label: &str) -> impl View<BinaryColor, ()> {
         Text::new("İlaç harfi: ", &FONT_16),
         underlined(Text::new(label, &FONT_16)),
     ))
+}
+
+pub fn record_interaction(screen: &mut Screen) {
+    screen.last_interaction = Instant::now();
 }
 
 pub fn render<T>(screen: &mut Screen, view: T) -> Result<(), Error>
@@ -115,9 +119,8 @@ pub fn should_render(screen: &Screen) -> bool {
     screen.needs_redraw || screen.last_rendered.elapsed() >= Duration::from_secs(1)
 }
 
-// TODO: only sleep after lack of interaction for 30 secs. not always
 pub fn tick(screen: &mut Screen) -> Result<(), Error> {
-    if screen.last_wake.elapsed().as_secs() >= 30 && screen.is_awake {
+    if screen.last_interaction.elapsed().as_secs() >= 30 && screen.is_awake {
         screen.ssd1306.set_display_on(false)?;
         screen.is_awake = false;
     }
@@ -135,7 +138,7 @@ where
 pub fn wake(screen: &mut Screen) -> Result<(), Error> {
     screen.ssd1306.set_display_on(true)?;
     screen.is_awake = true;
-    screen.last_wake = Instant::now();
+    screen.last_interaction = Instant::now();
 
     Ok(())
 }

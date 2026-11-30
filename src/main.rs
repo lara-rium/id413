@@ -59,6 +59,7 @@ fn handle_input(app: &mut App) -> Result<(), Error> {
         return screen::wake(&mut app.screen);
     }
 
+    screen::record_interaction(&mut app.screen);
     screen::request_redraw(&mut app.screen);
 
     match app.screen_kind {
