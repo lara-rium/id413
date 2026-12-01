@@ -21,6 +21,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::panic::PanicInfo;
 use esp_hal::clock::CpuClock;
+use esp_hal::gpio::{Level, Output, OutputConfig};
 use esp_hal::i2c;
 use esp_hal::i2c::master::I2c;
 use rtt_target::rprintln;
@@ -30,6 +31,8 @@ esp_bootloader_esp_idf::esp_app_desc!();
 pub const MAX_MEDICATIONS: usize = 8;
 
 struct App {
+    _encoder_ground: Output<'static>,
+    _encoder_power: Output<'static>,
     active_medication: usize,
     inputs: Inputs,
     medications: Vec<Medication>,
@@ -178,14 +181,16 @@ fn init() -> App {
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
 
     App {
+        _encoder_ground: Output::new(peripherals.GPIO6, Level::Low, OutputConfig::default()),
+        _encoder_power: Output::new(peripherals.GPIO5, Level::High, OutputConfig::default()),
         active_medication: 0,
-        inputs: input::init(peripherals.GPIO4, peripherals.GPIO1, peripherals.GPIO3),
+        inputs: input::init(peripherals.GPIO10, peripherals.GPIO7, peripherals.GPIO1),
         medications: vec![],
         screen: screen::init(
             I2c::new(peripherals.I2C0, i2c::master::Config::default())
                 .unwrap()
-                .with_scl(peripherals.GPIO6)
-                .with_sda(peripherals.GPIO7),
+                .with_scl(peripherals.GPIO3)
+                .with_sda(peripherals.GPIO4),
         ),
         screen_kind: screen::Kind::NoMedications,
     }
