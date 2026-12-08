@@ -22,8 +22,9 @@ use alloc::vec::Vec;
 use core::panic::PanicInfo;
 use esp_hal::clock::CpuClock;
 use esp_hal::gpio::{Level, Output, OutputConfig};
-use esp_hal::i2c;
-use esp_hal::i2c::master::I2c;
+use esp_hal::spi;
+use esp_hal::spi::master::Spi;
+use esp_hal::time::Rate;
 use rtt_target::rprintln;
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -31,8 +32,6 @@ esp_bootloader_esp_idf::esp_app_desc!();
 pub const MAX_MEDICATIONS: usize = 8;
 
 struct App {
-    _encoder_ground: Output<'static>,
-    _encoder_power: Output<'static>,
     active_medication: usize,
     inputs: Inputs,
     medications: Vec<Medication>,
@@ -181,16 +180,23 @@ fn init() -> App {
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
 
     App {
-        _encoder_ground: Output::new(peripherals.GPIO6, Level::Low, OutputConfig::default()),
-        _encoder_power: Output::new(peripherals.GPIO5, Level::High, OutputConfig::default()),
         active_medication: 0,
-        inputs: input::init(peripherals.GPIO10, peripherals.GPIO7, peripherals.GPIO1),
+        inputs: input::init(peripherals.GPIO1, peripherals.GPIO0, peripherals.GPIO3),
         medications: vec![],
         screen: screen::init(
-            I2c::new(peripherals.I2C0, i2c::master::Config::default())
-                .unwrap()
-                .with_scl(peripherals.GPIO3)
-                .with_sda(peripherals.GPIO4),
+            Spi::new(
+                peripherals.SPI2,
+                spi::master::Config::default()
+                    .with_frequency(Rate::from_mhz(26))
+                    .with_mode(spi::Mode::_3),
+            )
+            .unwrap()
+            .with_sck(peripherals.GPIO4)
+            .with_mosi(peripherals.GPIO6),
+            Output::new(peripherals.GPIO2, Level::High, OutputConfig::default()),
+            Output::new(peripherals.GPIO5, Level::Low, OutputConfig::default()),
+            Output::new(peripherals.GPIO7, Level::High, OutputConfig::default()),
+            Output::new(peripherals.GPIO10, Level::High, OutputConfig::default()),
         ),
         screen_kind: screen::Kind::NoMedications,
     }
@@ -279,6 +285,7 @@ fn panic(panic_info: &PanicInfo<'_>) -> ! {
 fn main() -> ! {
     rtt_target::rtt_init_print!();
     esp_alloc::heap_allocator!(#[esp_hal::ram(reclaimed)] size: 66320);
+    esp_alloc::heap_allocator!(size: 128 * 1024);
 
     let mut app = init();
 

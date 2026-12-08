@@ -1,12 +1,17 @@
+use core::convert::Infallible;
 use core::fmt;
 use core::fmt::{Display, Formatter};
 use core::num::TryFromIntError;
-use display_interface::DisplayError;
+use embedded_hal_bus::spi::DeviceError;
+use esp_hal::spi;
+use mipidsi::interface::SpiError;
 use time::error::ComponentRange;
+
+pub type DisplayError = SpiError<DeviceError<spi::Error, Infallible>, Infallible>;
 
 #[derive(Debug)]
 pub enum Error {
-    Display(DisplayError),
+    Display(spi::Error),
     IndexOverflow,
     MedicationIndexOutOfBounds,
     Time(ComponentRange),
@@ -27,7 +32,18 @@ impl From<TryFromIntError> for Error {
 
 impl From<DisplayError> for Error {
     fn from(value: DisplayError) -> Self {
-        Self::Display(value)
+        match value {
+            SpiError::Spi(DeviceError::Spi(error)) => Self::Display(error),
+            SpiError::Spi(DeviceError::Cs(infallible)) | SpiError::Dc(infallible) => {
+                match infallible {}
+            }
+        }
+    }
+}
+
+impl From<Infallible> for Error {
+    fn from(value: Infallible) -> Self {
+        match value {}
     }
 }
 
@@ -36,19 +52,17 @@ impl Display for Error {
         if f.alternate() {
             let code = match self {
                 Self::Display(error) => match error {
-                    DisplayError::InvalidFormatError => 0,
-                    DisplayError::BusWriteError => 1,
-                    DisplayError::DCError => 2,
-                    DisplayError::CSError => 3,
-                    DisplayError::DataFormatNotImplemented => 4,
-                    DisplayError::RSError => 5,
-                    DisplayError::OutOfBoundsError => 6,
-                    _ => 7,
+                    spi::Error::DmaError(_) => 0,
+                    spi::Error::FifoSizeExeeded => 1,
+                    spi::Error::MaxDmaTransferSizeExceeded => 2,
+                    spi::Error::Unsupported => 3,
+                    spi::Error::Unknown => 4,
+                    _ => 5,
                 },
-                Self::Time(_) => 8,
-                Self::TryFromInt(_) => 9,
-                Self::MedicationIndexOutOfBounds => 10,
-                Self::IndexOverflow => 11,
+                Self::Time(_) => 6,
+                Self::TryFromInt(_) => 7,
+                Self::MedicationIndexOutOfBounds => 8,
+                Self::IndexOverflow => 9,
             };
 
             write!(f, "E{code}")

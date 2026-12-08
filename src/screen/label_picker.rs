@@ -1,6 +1,6 @@
 use crate::screen::{self, FONT_16};
 use buoyant::view::prelude::{HStack, Text, View};
-use embedded_graphics::pixelcolor::BinaryColor;
+use embedded_graphics::pixelcolor::Rgb565;
 
 #[derive(Clone, Copy)]
 pub enum Mode {
@@ -9,7 +9,7 @@ pub enum Mode {
 }
 
 #[must_use]
-pub fn view(label: &str) -> impl View<BinaryColor, ()> {
+pub fn view(label: &str) -> impl View<Rgb565, ()> {
     HStack::new((
         Text::new("İlaç harfi: ", &FONT_16),
         screen::underlined(Text::new(label, &FONT_16)),

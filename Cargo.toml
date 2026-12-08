@@ -5,11 +5,11 @@ license = "MIT"
 
 [dependencies]
 buoyant = "0.7"
-display-interface = "0.5"
 embedded-graphics = "0.8"
+embedded-hal-bus = "0.3"
+mipidsi = "0.10"
 rotary-encoder-embedded = "0.5.0"
 rtt-target = "0.6"
-ssd1306 = "0.10"
 u8g2-fonts = "0.8"
 
 [dependencies.esp-alloc]

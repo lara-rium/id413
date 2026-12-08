@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use buoyant::if_view;
 use buoyant::layout::HorizontalAlignment;
 use buoyant::view::prelude::{ForEach, Spacer, Text, VStack, View, ViewModifier as _};
-use embedded_graphics::pixelcolor::BinaryColor;
+use embedded_graphics::pixelcolor::Rgb565;
 use esp_hal::time::{Duration, Instant};
 use time::{OffsetDateTime, SignedDuration, UtcOffset};
 
@@ -95,7 +95,7 @@ pub fn update(medication: &mut Medication) -> Result<(), Error> {
 pub fn view(
     medications: &[Medication],
     active_index: usize,
-) -> Result<impl View<BinaryColor, ()>, Error> {
+) -> Result<impl View<Rgb565, ()>, Error> {
     let active_medication = medications
         .get(active_index)
         .ok_or(Error::MedicationIndexOutOfBounds)?;

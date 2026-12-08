@@ -1,7 +1,7 @@
 use crate::screen::{self, FONT_16};
 use buoyant::if_view;
 use buoyant::view::prelude::{ForEach, Text, View};
-use embedded_graphics::pixelcolor::BinaryColor;
+use embedded_graphics::pixelcolor::Rgb565;
 
 const ITEMS: [Item; 2] = [Item::AddMedication, Item::RemoveMedication];
 
@@ -27,7 +27,7 @@ pub const fn toggle(item: Item) -> Item {
 }
 
 #[must_use]
-pub fn view(selected: Item) -> impl View<BinaryColor, ()> {
+pub fn view(selected: Item) -> impl View<Rgb565, ()> {
     ForEach::<{ ITEMS.len() }>::new_vertical(&ITEMS, move |item| {
         let text = Text::new(label(*item), &FONT_16);
 

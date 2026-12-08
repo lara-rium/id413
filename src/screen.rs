@@ -6,33 +6,48 @@ pub mod menu;
 pub mod no_medication;
 
 use crate::error::Error;
+use alloc::boxed::Box;
+use alloc::vec;
 use buoyant::layout::Alignment;
 use buoyant::view::prelude::{
     AsDrawable as _, HorizontalTextAlignment, Rectangle, Text, View, ViewModifier as _,
 };
 use embedded_graphics::Drawable as _;
+use embedded_graphics::draw_target::DrawTarget as _;
+use embedded_graphics::framebuffer::{Framebuffer, buffer_size};
 use embedded_graphics::geometry::OriginDimensions as _;
-use embedded_graphics::pixelcolor::BinaryColor;
+use embedded_graphics::image::ImageDrawable as _;
+use embedded_graphics::pixelcolor::raw::{LittleEndian, RawU16};
+use embedded_graphics::pixelcolor::{Rgb565, RgbColor as _};
+use embedded_hal_bus::spi::{ExclusiveDevice, NoDelay};
 use esp_hal::Blocking;
-use esp_hal::i2c::master::I2c;
+use esp_hal::delay::Delay;
+use esp_hal::gpio::Output;
+use esp_hal::spi::master::Spi;
 use esp_hal::time::{Duration, Instant};
-use ssd1306::{
-    I2CDisplayInterface,
-    mode::{BufferedGraphicsMode, DisplayConfig as _},
-    prelude::{DisplayRotation, DisplaySize128x64, I2CInterface},
-};
+use mipidsi::interface::SpiInterface;
+use mipidsi::models::ST7789;
+use mipidsi::options::ColorInversion;
 use u8g2_fonts::FontRenderer;
 
 const FONT_16: FontRenderer =
     FontRenderer::new_from_raw_data(include_bytes!("../assets/font_16.u8g2font"));
 const FONT_24: FontRenderer =
     FontRenderer::new_from_raw_data(include_bytes!("../assets/font_24.u8g2font"));
+const HEIGHT: usize = 240;
+const WIDTH: usize = 240;
 
-type Ssd1306 = ssd1306::Ssd1306<
-    I2CInterface<I2c<'static, Blocking>>,
-    DisplaySize128x64,
-    BufferedGraphicsMode<DisplaySize128x64>,
+type Display =
+    mipidsi::Display<SpiInterface<'static, SpiDevice, Output<'static>>, ST7789, Output<'static>>;
+type DisplayFramebuffer = Framebuffer<
+    Rgb565,
+    RawU16,
+    LittleEndian,
+    WIDTH,
+    HEIGHT,
+    { buffer_size::<Rgb565>(WIDTH, HEIGHT) },
 >;
+type SpiDevice = ExclusiveDevice<Spi<'static, Blocking>, Output<'static>, NoDelay>;
 
 #[derive(Clone, Copy)]
 pub enum Kind {
@@ -45,31 +60,45 @@ pub enum Kind {
 }
 
 pub struct Screen {
+    backlight: Output<'static>,
+    display: Display,
+    framebuffer: Box<DisplayFramebuffer>,
     is_awake: bool,
     last_interaction: Instant,
     last_rendered: Instant,
     needs_redraw: bool,
-    ssd1306: Ssd1306,
 }
 
+#[expect(clippy::large_stack_frames)]
 #[must_use]
-pub fn init(i2c: I2c<'static, Blocking>) -> Screen {
-    let mut ssd1306 = ssd1306::Ssd1306::new(
-        I2CDisplayInterface::new(i2c),
-        DisplaySize128x64,
-        DisplayRotation::Rotate0,
-    )
-    .into_buffered_graphics_mode();
-    ssd1306.init().unwrap();
+pub fn init(
+    spi: Spi<'static, Blocking>,
+    chip_select: Output<'static>,
+    data_command: Output<'static>,
+    reset: Output<'static>,
+    backlight: Output<'static>,
+) -> Screen {
+    let spi_device = ExclusiveDevice::new_no_delay(spi, chip_select).unwrap();
+    let buffer = Box::leak(vec![0; 512].into_boxed_slice());
+    let interface = SpiInterface::new(spi_device, data_command, buffer);
+
+    let display = mipidsi::Builder::new(ST7789, interface)
+        .display_size(240, 240)
+        .invert_colors(ColorInversion::Inverted)
+        .reset_pin(reset)
+        .init(&mut Delay::new())
+        .unwrap();
 
     let now = Instant::now();
 
     Screen {
+        backlight,
+        display,
+        framebuffer: Box::new(DisplayFramebuffer::new()),
         is_awake: true,
         last_interaction: now,
         last_rendered: now,
         needs_redraw: true,
-        ssd1306,
     }
 }
 
@@ -78,7 +107,7 @@ pub const fn is_awake(screen: &Screen) -> bool {
     screen.is_awake
 }
 
-fn message_view(message: &'static str) -> impl View<BinaryColor, ()> {
+fn message_view(message: &'static str) -> impl View<Rgb565, ()> {
     Text::new(message, &FONT_16).multiline_text_alignment(HorizontalTextAlignment::Center)
 }
 
@@ -88,16 +117,17 @@ pub fn record_interaction(screen: &mut Screen) {
 
 pub fn render<T>(screen: &mut Screen, view: T) -> Result<(), Error>
 where
-    T: View<BinaryColor, ()>,
+    T: View<Rgb565, ()>,
 {
-    screen.ssd1306.clear_buffer();
+    screen.framebuffer.clear(Rgb565::BLACK)?;
 
     view.flex_frame()
         .with_infinite_max_dimensions()
-        .as_drawable(screen.ssd1306.size(), BinaryColor::On, &mut ())
-        .draw(&mut screen.ssd1306)?;
+        .as_drawable(screen.framebuffer.size(), Rgb565::WHITE, &mut ())
+        .draw(&mut *screen.framebuffer)?;
 
-    screen.ssd1306.flush()?;
+    screen.framebuffer.as_image().draw(&mut screen.display)?;
+
     screen.last_rendered = Instant::now();
     screen.needs_redraw = false;
 
@@ -115,22 +145,24 @@ pub fn should_render(screen: &Screen) -> bool {
 
 pub fn tick(screen: &mut Screen) -> Result<(), Error> {
     if screen.last_interaction.elapsed().as_secs() >= 30 && screen.is_awake {
-        screen.ssd1306.set_display_on(false)?;
+        screen.backlight.set_low();
+        screen.display.sleep(&mut Delay::new())?;
         screen.is_awake = false;
     }
 
     Ok(())
 }
 
-fn underlined<T>(view: T) -> impl View<BinaryColor, ()>
+fn underlined<T>(view: T) -> impl View<Rgb565, ()>
 where
-    T: View<BinaryColor, ()>,
+    T: View<Rgb565, ()>,
 {
     view.overlay(Alignment::Bottom, Rectangle.frame().with_height(2))
 }
 
 pub fn wake(screen: &mut Screen) -> Result<(), Error> {
-    screen.ssd1306.set_display_on(true)?;
+    screen.display.wake(&mut Delay::new())?;
+    screen.backlight.set_high();
     screen.is_awake = true;
     screen.last_interaction = Instant::now();
 

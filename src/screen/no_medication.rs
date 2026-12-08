@@ -1,8 +1,8 @@
 use crate::screen;
 use buoyant::view::prelude::View;
-use embedded_graphics::pixelcolor::BinaryColor;
+use embedded_graphics::pixelcolor::Rgb565;
 
 #[must_use]
-pub fn view() -> impl View<BinaryColor, ()> {
+pub fn view() -> impl View<Rgb565, ()> {
     screen::message_view("İlaç eklemek için tuşa basılı tutun.")
 }
