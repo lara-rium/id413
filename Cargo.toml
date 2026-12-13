@@ -91,7 +91,6 @@ variant_size_differences = "warn"
 
 [lints.clippy]
 allow_attributes_without_reason = "allow"
-arithmetic_side_effects = "allow"
 as_conversions = "allow"
 blanket_clippy_restriction_lints = "allow"
 cargo = { level = "warn", priority = -1 }
@@ -117,6 +116,4 @@ self_named_module_files = "allow"
 separated_literal_suffix = "allow"
 single_call_fn = "allow"
 single_char_lifetime_names = "allow"
-unwrap_in_result = "allow"
-unwrap_used = "allow"
 use_debug = "allow"

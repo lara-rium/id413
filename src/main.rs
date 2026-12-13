@@ -1,4 +1,3 @@
-// TODO: avoid unwraps
 // TODO: reserve some battery for timekeeping etc
 // TODO: implement sleep
 // TODO: add battery low indicator
@@ -42,10 +41,11 @@ struct App {
 fn cycle_index(index: usize, length: usize, input: input::Kind) -> Result<usize, Error> {
     let offset = if input == input::Kind::Left { -1 } else { 1 };
 
-    Ok((index + length)
-        .checked_add_signed(offset)
-        .ok_or(Error::IndexOverflow)?
-        % length)
+    index
+        .checked_add(length)
+        .and_then(|shifted| shifted.checked_add_signed(offset))
+        .and_then(|adjusted| adjusted.checked_rem(length))
+        .ok_or(Error::IndexOverflow)
 }
 
 fn handle_input(app: &mut App) -> Result<(), Error> {
@@ -116,12 +116,18 @@ fn handle_label_picker_input(
         }
         input::Kind::Key => match mode {
             label_picker::Mode::Add => {
-                #[expect(clippy::indexing_slicing)]
-                let label = add_medication::ALPHABET[usize::from(index)];
+                let label = add_medication::ALPHABET
+                    .get(usize::from(index))
+                    .copied()
+                    .ok_or(Error::LabelIndexOutOfBounds)?;
 
-                match medication::add(&mut app.medications, label) {
+                match medication::add(&mut app.medications, label)? {
                     medication::AddOutcome::Added => {
-                        app.active_medication = app.medications.len() - 1;
+                        app.active_medication = app
+                            .medications
+                            .len()
+                            .checked_sub(1)
+                            .ok_or(Error::ActiveMedicationIndexUnderflow)?;
                         app.screen_kind = screen::Kind::Medication;
                     }
                     medication::AddOutcome::Duplicate => {
@@ -130,7 +136,7 @@ fn handle_label_picker_input(
                 }
             }
             label_picker::Mode::Remove => {
-                match medication::remove(&mut app.medications, usize::from(index)) {
+                match medication::remove(&mut app.medications, usize::from(index))? {
                     medication::RemoveOutcome::Remaining => {
                         app.active_medication = 0;
                         app.screen_kind = screen::Kind::Medication;
@@ -176,6 +182,7 @@ fn handle_medication_input(app: &mut App, input: input::Kind) -> Result<(), Erro
     Ok(())
 }
 
+#[expect(clippy::unwrap_used)]
 fn init() -> App {
     let peripherals = esp_hal::init(esp_hal::Config::default().with_cpu_clock(CpuClock::max()));
 
@@ -242,11 +249,10 @@ fn render(app: &mut App) -> Result<(), Error> {
         screen::Kind::Menu(selected) => screen::render(&mut app.screen, menu::view(selected)),
         screen::Kind::LabelPicker(mode, index) => {
             let label = match mode {
-                label_picker::Mode::Add =>
-                {
-                    #[expect(clippy::indexing_slicing)]
-                    add_medication::ALPHABET[usize::from(index)]
-                }
+                label_picker::Mode::Add => add_medication::ALPHABET
+                    .get(usize::from(index))
+                    .copied()
+                    .ok_or(Error::LabelIndexOutOfBounds)?,
                 label_picker::Mode::Remove => {
                     let selected_medication = app
                         .medications

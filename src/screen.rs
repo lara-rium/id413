@@ -72,7 +72,7 @@ pub struct Screen {
     needs_redraw: bool,
 }
 
-#[expect(clippy::large_stack_frames)]
+#[expect(clippy::large_stack_frames, clippy::unwrap_used)]
 #[must_use]
 pub fn init(
     spi: Spi<'static, Blocking>,

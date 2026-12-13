@@ -11,9 +11,15 @@ pub type DisplayError = SpiError<DeviceError<spi::Error, Infallible>, Infallible
 
 #[derive(Debug)]
 pub enum Error {
+    ActiveMedicationIndexUnderflow,
+    CurrentTimestampOverflow,
     Display(spi::Error),
+    ElapsedTimeOverflow,
     IndexOverflow,
+    InitialMedicationDatetimeUnderflow,
+    LabelIndexOutOfBounds,
     MedicationIndexOutOfBounds,
+    NumberWidthOverflow,
     Time(ComponentRange),
     TryFromInt(TryFromIntError),
 }
@@ -63,6 +69,12 @@ impl Display for Error {
                 Self::TryFromInt(_) => 7,
                 Self::MedicationIndexOutOfBounds => 8,
                 Self::IndexOverflow => 9,
+                Self::ActiveMedicationIndexUnderflow => 10,
+                Self::CurrentTimestampOverflow => 11,
+                Self::ElapsedTimeOverflow => 12,
+                Self::InitialMedicationDatetimeUnderflow => 13,
+                Self::LabelIndexOutOfBounds => 14,
+                Self::NumberWidthOverflow => 15,
             };
 
             write!(f, "E{code}")

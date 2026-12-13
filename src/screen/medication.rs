@@ -43,25 +43,24 @@ pub enum RemoveOutcome {
     Remaining,
 }
 
-#[must_use]
-pub fn add(medications: &mut Vec<Medication>, label: &str) -> AddOutcome {
+pub fn add(medications: &mut Vec<Medication>, label: &str) -> Result<AddOutcome, Error> {
     if medications
         .iter()
         .any(|existing_medication| existing_medication.label == label)
     {
-        AddOutcome::Duplicate
+        Ok(AddOutcome::Duplicate)
     } else {
-        medications.push(create(label.to_owned()));
-        AddOutcome::Added
+        medications.push(create(label.to_owned())?);
+        Ok(AddOutcome::Added)
     }
 }
 
-#[must_use]
-pub fn create(label: String) -> Medication {
-    Medication {
-        datetime: now().unwrap() - SignedDuration::days(2),
-        label,
-    }
+pub fn create(label: String) -> Result<Medication, Error> {
+    let datetime = now()?
+        .checked_sub(SignedDuration::days(2))
+        .ok_or(Error::InitialMedicationDatetimeUnderflow)?;
+
+    Ok(Medication { datetime, label })
 }
 
 #[must_use]
@@ -70,22 +69,27 @@ pub fn label(medication: &Medication) -> &str {
 }
 
 fn now() -> Result<OffsetDateTime, Error> {
-    Ok(OffsetDateTime::from_unix_timestamp(
-        (BUILD_SINCE_EPOCH + Instant::now().duration_since_epoch())
-            .as_secs()
-            .try_into()?,
-    )?
-    .to_offset(OFFSET))
+    let current_timestamp = BUILD_SINCE_EPOCH
+        .checked_add(Instant::now().duration_since_epoch())
+        .ok_or(Error::CurrentTimestampOverflow)?;
+
+    Ok(
+        OffsetDateTime::from_unix_timestamp(current_timestamp.as_secs().try_into()?)?
+            .to_offset(OFFSET),
+    )
 }
 
-#[must_use]
-pub fn remove(medications: &mut Vec<Medication>, index: usize) -> RemoveOutcome {
+pub fn remove(medications: &mut Vec<Medication>, index: usize) -> Result<RemoveOutcome, Error> {
+    if index >= medications.len() {
+        return Err(Error::MedicationIndexOutOfBounds);
+    }
+
     medications.remove(index);
 
     if medications.is_empty() {
-        RemoveOutcome::Empty
+        Ok(RemoveOutcome::Empty)
     } else {
-        RemoveOutcome::Remaining
+        Ok(RemoveOutcome::Remaining)
     }
 }
 
@@ -115,7 +119,12 @@ pub fn view(
     let active_medication = medications
         .get(active_index)
         .ok_or(Error::MedicationIndexOutOfBounds)?;
-    let elapsed_duration = now()? - active_medication.datetime;
+
+    let elapsed_seconds = now()?
+        .unix_timestamp()
+        .checked_sub(active_medication.datetime.unix_timestamp())
+        .ok_or(Error::ElapsedTimeOverflow)?;
+    let elapsed_duration = SignedDuration::seconds(elapsed_seconds);
 
     let ((primary_amount, primary_unit), (secondary_amount, secondary_unit)) =
         if elapsed_duration.whole_days() > 0 {
@@ -144,7 +153,9 @@ pub fn view(
     let primary_text = primary_amount.to_string();
     let secondary_text = secondary_amount.to_string();
     let max_digits = primary_text.len().max(secondary_text.len());
-    let number_width = u32::try_from(max_digits)? * FONT_64.advance('0');
+    let number_width = u32::try_from(max_digits)?
+        .checked_mul(FONT_64.advance('0'))
+        .ok_or(Error::NumberWidthOverflow)?;
 
     let labels = ForEach::<MAX_MEDICATIONS>::new_horizontal(medications, move |medication| {
         let label = Text::new(&medication.label, &FONT_32);
