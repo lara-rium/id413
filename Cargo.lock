@@ -207,6 +207,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "debounce-button-eng"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20d63f4e580fb455ac40ee8c4adedd60fc098f86ab90803c355337e53a8fafcf"
+dependencies = [
+ "embedded-hal 1.0.0",
+]
+
+[[package]]
 name = "delegate"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -934,6 +943,7 @@ name = "id413"
 version = "0.0.0"
 dependencies = [
  "buoyant",
+ "debounce-button-eng",
  "embedded-graphics",
  "embedded-hal-bus",
  "esp-alloc",

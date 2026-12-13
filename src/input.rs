@@ -1,18 +1,12 @@
+use debounce_button_eng::{Button, ButtonConfig};
 use esp_hal::gpio::{Input, InputConfig, InputPin, Pull};
-use esp_hal::time::{Duration, Instant};
+use esp_hal::time::Instant;
 use rotary_encoder_embedded::standard::StandardMode;
 use rotary_encoder_embedded::{Direction, RotaryEncoder};
 
 pub struct Inputs {
-    key: Input<'static>,
-    key_state: KeyState,
+    key: Button<Input<'static>>,
     rotary: RotaryEncoder<StandardMode, Input<'static>, Input<'static>>,
-}
-
-enum KeyState {
-    Pressed(Instant),
-    Released,
-    WaitForRelease,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -32,40 +26,30 @@ where
     U: InputPin + 'static,
     V: InputPin + 'static,
 {
-    let config = InputConfig::default().with_pull(Pull::Up);
+    let input_config = InputConfig::default().with_pull(Pull::Up);
+    let button_config = ButtonConfig::default().with_double_click_ms(0);
 
     Inputs {
-        key: Input::new(key, config),
-        key_state: KeyState::Released,
+        key: Button::with_config(Input::new(key, input_config), button_config),
         rotary: RotaryEncoder::new(
-            Input::new(rotary_left, config),
-            Input::new(rotary_right, config),
+            Input::new(rotary_left, input_config),
+            Input::new(rotary_right, input_config),
         )
         .into_standard_mode(),
     }
 }
 
 pub fn read(inputs: &mut Inputs) -> Kind {
-    let is_key_pressed = inputs.key.is_low();
+    let Ok(key_update) = inputs
+        .key
+        .update(Instant::now().duration_since_epoch().as_millis());
 
-    if is_key_pressed && matches!(inputs.key_state, KeyState::Released) {
-        inputs.key_state = KeyState::Pressed(Instant::now());
-    }
-
-    if let KeyState::Pressed(pressed_at) = inputs.key_state
-        && pressed_at.elapsed() >= Duration::from_millis(500)
-    {
-        inputs.key_state = KeyState::WaitForRelease;
+    if key_update.events.hold {
         return Kind::KeyHold;
     }
 
-    if !is_key_pressed && let KeyState::Pressed(_) = inputs.key_state {
-        inputs.key_state = KeyState::Released;
+    if key_update.events.click {
         return Kind::Key;
-    }
-
-    if !is_key_pressed {
-        inputs.key_state = KeyState::Released;
     }
 
     match inputs.rotary.update() {

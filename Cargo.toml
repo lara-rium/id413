@@ -5,6 +5,7 @@ license = "MIT"
 
 [dependencies]
 buoyant = "0.7"
+debounce-button-eng = "0.2"
 embedded-graphics = "0.8"
 embedded-hal-bus = "0.3"
 mipidsi = "0.10"
