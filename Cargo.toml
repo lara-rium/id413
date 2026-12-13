@@ -22,7 +22,7 @@ features = ["esp32c3"]
 version = "0.6"
 
 [dependencies.esp-hal]
-features = ["esp32c3"]
+features = ["esp32c3", "unstable"]
 version = "1.2"
 
 [dependencies.time]

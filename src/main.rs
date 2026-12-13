@@ -1,6 +1,5 @@
-// TODO: reserve some battery for timekeeping etc
-// TODO: implement sleep
-// TODO: add battery low indicator
+// TODO: reserve some battery for timekeeping etc (can't w/o components)
+// TODO: add battery low indicator (can't w/o components)
 // TODO: last review
 
 #![no_std]
@@ -20,10 +19,11 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::panic::PanicInfo;
 use esp_hal::clock::CpuClock;
-use esp_hal::gpio::{Level, Output, OutputConfig};
+use esp_hal::gpio::{Event, Level, Output, OutputConfig};
+use esp_hal::rtc_cntl::sleep::{LowPower, RtcSleepConfig};
 use esp_hal::spi;
 use esp_hal::spi::master::Spi;
-use esp_hal::time::Rate;
+use esp_hal::time::{Duration, Instant, Rate};
 use rtt_target::rprintln;
 
 esp_bootloader_esp_idf::esp_app_desc!();
@@ -33,6 +33,8 @@ pub const MAX_MEDICATIONS: usize = 8;
 struct App {
     active_medication: usize,
     inputs: Inputs,
+    last_interaction: Instant,
+    low_power: LowPower<'static>,
     medications: Vec<Medication>,
     screen: Screen,
     screen_kind: screen::Kind,
@@ -55,11 +57,7 @@ fn handle_input(app: &mut App) -> Result<(), Error> {
         return Ok(());
     }
 
-    if !screen::is_awake(&app.screen) {
-        return screen::wake(&mut app.screen);
-    }
-
-    screen::record_interaction(&mut app.screen);
+    app.last_interaction = Instant::now();
     screen::request_redraw(&mut app.screen);
 
     match app.screen_kind {
@@ -189,6 +187,8 @@ fn init() -> App {
     App {
         active_medication: 0,
         inputs: input::init(peripherals.GPIO3, peripherals.GPIO0, peripherals.GPIO1),
+        last_interaction: Instant::now(),
+        low_power: LowPower::new(peripherals.LPWR),
         medications: vec![],
         screen: screen::init(
             Spi::new(
@@ -277,8 +277,31 @@ fn render(app: &mut App) -> Result<(), Error> {
 
 fn run_iteration(app: &mut App) -> Result<(), Error> {
     handle_input(app)?;
-    screen::tick(&mut app.screen)?;
+
+    if app.last_interaction.elapsed() >= Duration::from_secs(30) {
+        sleep(app)?;
+        return Ok(());
+    }
+
     render(app)
+}
+
+fn sleep(app: &mut App) -> Result<(), Error> {
+    screen::sleep(&mut app.screen)?;
+
+    let key = input::key_pin(&mut app.inputs);
+    key.listen(Event::LowLevel);
+    app.low_power.sleep_light(RtcSleepConfig::default());
+    key.unlisten();
+
+    screen::wake(&mut app.screen)?;
+    render(app)?;
+
+    while input::key_pin(&mut app.inputs).is_low() {}
+
+    app.last_interaction = Instant::now();
+
+    Ok(())
 }
 
 #[panic_handler]

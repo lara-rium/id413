@@ -39,6 +39,10 @@ where
     }
 }
 
+pub fn key_pin(inputs: &mut Inputs) -> &mut Input<'static> {
+    inputs.key.pin_mut()
+}
+
 pub fn read(inputs: &mut Inputs) -> Kind {
     let Ok(key_update) = inputs
         .key

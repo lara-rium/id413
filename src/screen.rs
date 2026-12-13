@@ -66,8 +66,6 @@ pub struct Screen {
     backlight: Output<'static>,
     display: Display,
     framebuffer: Box<DisplayFramebuffer>,
-    is_awake: bool,
-    last_interaction: Instant,
     last_rendered: Instant,
     needs_redraw: bool,
 }
@@ -93,32 +91,19 @@ pub fn init(
         .init(&mut Delay::new())
         .unwrap();
 
-    let now = Instant::now();
-
     Screen {
         backlight,
         display,
         framebuffer: Box::new(DisplayFramebuffer::new()),
-        is_awake: true,
-        last_interaction: now,
-        last_rendered: now,
+        last_rendered: Instant::now(),
         needs_redraw: true,
     }
-}
-
-#[must_use]
-pub const fn is_awake(screen: &Screen) -> bool {
-    screen.is_awake
 }
 
 fn message_view(message: &'static str) -> impl View<Rgb565, ()> {
     Text::new(message, &FONT_32)
         .multiline_text_alignment(HorizontalTextAlignment::Center)
         .padding(Edges::Horizontal, 16)
-}
-
-pub fn record_interaction(screen: &mut Screen) {
-    screen.last_interaction = Instant::now();
 }
 
 pub fn render<T>(screen: &mut Screen, view: T) -> Result<(), Error>
@@ -149,12 +134,9 @@ pub fn should_render(screen: &Screen) -> bool {
     screen.needs_redraw || screen.last_rendered.elapsed() >= Duration::from_secs(1)
 }
 
-pub fn tick(screen: &mut Screen) -> Result<(), Error> {
-    if screen.last_interaction.elapsed().as_secs() >= 30 && screen.is_awake {
-        screen.backlight.set_low();
-        screen.display.sleep(&mut Delay::new())?;
-        screen.is_awake = false;
-    }
+pub fn sleep(screen: &mut Screen) -> Result<(), Error> {
+    screen.backlight.set_low();
+    screen.display.sleep(&mut Delay::new())?;
 
     Ok(())
 }
@@ -169,8 +151,7 @@ where
 pub fn wake(screen: &mut Screen) -> Result<(), Error> {
     screen.display.wake(&mut Delay::new())?;
     screen.backlight.set_high();
-    screen.is_awake = true;
-    screen.last_interaction = Instant::now();
+    screen.needs_redraw = true;
 
     Ok(())
 }
