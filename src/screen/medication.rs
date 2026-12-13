@@ -2,12 +2,14 @@ use crate::MAX_MEDICATIONS;
 use crate::error::Error;
 use crate::screen::{self, COLOR_DIM, FONT_32, FONT_64};
 use alloc::borrow::ToOwned as _;
-use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString as _};
 use alloc::vec::Vec;
+use buoyant::font::FontMetrics as _;
 use buoyant::if_view;
-use buoyant::layout::HorizontalAlignment;
-use buoyant::view::prelude::{Edges, ForEach, Spacer, Text, VStack, View, ViewModifier as _};
+use buoyant::layout::{HorizontalAlignment, VerticalAlignment};
+use buoyant::view::prelude::{
+    Edges, ForEach, HStack, Spacer, Text, VStack, View, ViewModifier as _,
+};
 use embedded_graphics::pixelcolor::Rgb565;
 use esp_hal::time::{Duration, Instant};
 use time::{OffsetDateTime, SignedDuration, UtcOffset};
@@ -87,6 +89,20 @@ pub fn remove(medications: &mut Vec<Medication>, index: usize) -> RemoveOutcome 
     }
 }
 
+fn unit_row(amount: String, unit: &'static str, number_width: u32) -> impl View<Rgb565, ()> {
+    HStack::new((
+        Text::new(amount, &FONT_64)
+            .frame()
+            .with_width(number_width)
+            .with_horizontal_alignment(HorizontalAlignment::Trailing),
+        Text::new(unit, &FONT_32)
+            .with_precise_bounds()
+            .foreground_color(COLOR_DIM),
+    ))
+    .with_alignment(VerticalAlignment::Bottom)
+    .with_spacing(12)
+}
+
 pub fn update(medication: &mut Medication) -> Result<(), Error> {
     medication.datetime = now()?;
     Ok(())
@@ -99,25 +115,36 @@ pub fn view(
     let active_medication = medications
         .get(active_index)
         .ok_or(Error::MedicationIndexOutOfBounds)?;
-    let current_time = now()?;
-    let since_datetime = current_time - active_medication.datetime;
+    let elapsed_duration = now()? - active_medication.datetime;
 
-    let date = match since_datetime.whole_days() {
-        0 => String::new(),
-        1 => String::from("Dün"),
-        days => format!("{days} gün önce"),
-    };
-
-    let time = format!(
-        "{:02}{}{:02}",
-        active_medication.datetime.hour(),
-        if current_time.second() % 2 == 0 {
-            " "
+    let ((primary_amount, primary_unit), (secondary_amount, secondary_unit)) =
+        if elapsed_duration.whole_days() > 0 {
+            (
+                (elapsed_duration.whole_days(), "gün"),
+                (elapsed_duration.whole_hours().rem_euclid(24), "saat önce"),
+            )
+        } else if elapsed_duration.whole_hours() > 0 {
+            (
+                (elapsed_duration.whole_hours(), "saat"),
+                (
+                    elapsed_duration.whole_minutes().rem_euclid(60),
+                    "dakika önce",
+                ),
+            )
         } else {
-            ":"
-        },
-        active_medication.datetime.minute()
-    );
+            (
+                (elapsed_duration.whole_minutes(), "dakika"),
+                (
+                    elapsed_duration.whole_seconds().rem_euclid(60),
+                    "saniye önce",
+                ),
+            )
+        };
+
+    let primary_text = primary_amount.to_string();
+    let secondary_text = secondary_amount.to_string();
+    let max_digits = primary_text.len().max(secondary_text.len());
+    let number_width = u32::try_from(max_digits)? * FONT_64.advance('0');
 
     let labels = ForEach::<MAX_MEDICATIONS>::new_horizontal(medications, move |medication| {
         let label = Text::new(&medication.label, &FONT_32);
@@ -131,13 +158,12 @@ pub fn view(
     })
     .with_spacing(8);
 
-    let clock = VStack::new((
-        if_view!((!date.is_empty()) {
-            Text::new(date, &FONT_32).foreground_color(COLOR_DIM)
-        }),
-        Text::new(time, &FONT_64).flex_infinite_width(HorizontalAlignment::Center),
+    let rows = VStack::new((
+        unit_row(primary_text, primary_unit, number_width),
+        unit_row(secondary_text, secondary_unit, number_width),
     ))
-    .lazy();
+    .with_alignment(HorizontalAlignment::Leading)
+    .with_spacing(32);
 
-    Ok(VStack::new((labels, Spacer::default(), clock)).padding(Edges::Vertical, 36))
+    Ok(VStack::new((labels, Spacer::default(), rows)).padding(Edges::Vertical, 8))
 }
