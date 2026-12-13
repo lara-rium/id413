@@ -14,8 +14,6 @@ pub enum Kind {
     Key,
     KeyHold,
     Left,
-    // TODO: remove this, use option once
-    None,
     Right,
 }
 
@@ -43,22 +41,22 @@ pub fn key_pin(inputs: &mut Inputs) -> &mut Input<'static> {
     inputs.key.pin_mut()
 }
 
-pub fn read(inputs: &mut Inputs) -> Kind {
+pub fn read(inputs: &mut Inputs) -> Option<Kind> {
     let Ok(key_update) = inputs
         .key
         .update(Instant::now().duration_since_epoch().as_millis());
 
     if key_update.events.hold {
-        return Kind::KeyHold;
+        return Some(Kind::KeyHold);
     }
 
     if key_update.events.click {
-        return Kind::Key;
+        return Some(Kind::Key);
     }
 
     match inputs.rotary.update() {
-        Direction::Clockwise => Kind::Right,
-        Direction::Anticlockwise => Kind::Left,
-        Direction::None => Kind::None,
+        Direction::Clockwise => Some(Kind::Right),
+        Direction::Anticlockwise => Some(Kind::Left),
+        Direction::None => None,
     }
 }

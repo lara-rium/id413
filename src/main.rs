@@ -51,11 +51,9 @@ fn cycle_index(index: usize, length: usize, input: input::Kind) -> Result<usize,
 }
 
 fn handle_input(app: &mut App) -> Result<(), Error> {
-    let input = input::read(&mut app.inputs);
-
-    if input == input::Kind::None {
+    let Some(input) = input::read(&mut app.inputs) else {
         return Ok(());
-    }
+    };
 
     app.last_interaction = Instant::now();
     screen::request_redraw(&mut app.screen);
@@ -75,7 +73,7 @@ fn handle_input(app: &mut App) -> Result<(), Error> {
             input::Kind::KeyHold => {
                 app.screen_kind = screen::Kind::Medication;
             }
-            input::Kind::Left | input::Kind::Right | input::Kind::None => {}
+            input::Kind::Left | input::Kind::Right => {}
         },
         screen::Kind::AddMedicationFull => match input {
             input::Kind::Key => {
@@ -84,7 +82,7 @@ fn handle_input(app: &mut App) -> Result<(), Error> {
             input::Kind::KeyHold => {
                 app.screen_kind = screen::Kind::Medication;
             }
-            input::Kind::Left | input::Kind::Right | input::Kind::None => {}
+            input::Kind::Left | input::Kind::Right => {}
         },
         screen::Kind::NoMedications => {
             if input == input::Kind::KeyHold {
@@ -152,7 +150,6 @@ fn handle_label_picker_input(
                 screen::Kind::Medication
             };
         }
-        input::Kind::None => {}
     }
 
     Ok(())
@@ -174,7 +171,6 @@ fn handle_medication_input(app: &mut App, input: input::Kind) -> Result<(), Erro
         input::Kind::KeyHold => {
             app.screen_kind = screen::Kind::Menu(menu::Item::AddMedication);
         }
-        input::Kind::None => {}
     }
 
     Ok(())
@@ -232,7 +228,6 @@ const fn handle_menu_input(
             }
         },
         input::Kind::KeyHold => app.screen_kind = screen::Kind::Medication,
-        input::Kind::None => app.screen_kind = screen::Kind::Menu(selected),
     }
 }
 
