@@ -181,7 +181,7 @@ fn init() -> App {
 
     App {
         active_medication: 0,
-        inputs: input::init(peripherals.GPIO1, peripherals.GPIO0, peripherals.GPIO3),
+        inputs: input::init(peripherals.GPIO3, peripherals.GPIO0, peripherals.GPIO1),
         medications: vec![],
         screen: screen::init(
             Spi::new(

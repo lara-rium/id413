@@ -9,7 +9,7 @@ pub const ALPHABET: [&str; 29] = [
 
 #[must_use]
 pub fn duplicate_label_view() -> impl View<Rgb565, ()> {
-    screen::message_view("Kullanılmayan bir harf seçin.")
+    screen::message_view("Lütfen kullanılmayan bir harf seçin.")
 }
 
 #[must_use]

@@ -1,6 +1,6 @@
-use crate::screen::{self, FONT_16};
+use crate::screen::{self, COLOR_DIM, FONT_32};
 use buoyant::if_view;
-use buoyant::view::prelude::{ForEach, Text, View};
+use buoyant::view::prelude::{ForEach, Text, View, ViewModifier as _};
 use embedded_graphics::pixelcolor::Rgb565;
 
 const ITEMS: [Item; 2] = [Item::AddMedication, Item::RemoveMedication];
@@ -29,13 +29,13 @@ pub const fn toggle(item: Item) -> Item {
 #[must_use]
 pub fn view(selected: Item) -> impl View<Rgb565, ()> {
     ForEach::<{ ITEMS.len() }>::new_vertical(&ITEMS, move |item| {
-        let text = Text::new(label(*item), &FONT_16);
+        let text = Text::new(label(*item), &FONT_32);
 
         if_view!((*item == selected) {
             screen::underlined(text)
         } else {
-            text
+            text.foreground_color(COLOR_DIM)
         })
     })
-    .with_spacing(16)
+    .with_spacing(40)
 }

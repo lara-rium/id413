@@ -1,13 +1,13 @@
 use crate::MAX_MEDICATIONS;
 use crate::error::Error;
-use crate::screen::{self, FONT_16, FONT_24};
+use crate::screen::{self, COLOR_DIM, FONT_32, FONT_64};
 use alloc::borrow::ToOwned as _;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use buoyant::if_view;
 use buoyant::layout::HorizontalAlignment;
-use buoyant::view::prelude::{ForEach, Spacer, Text, VStack, View, ViewModifier as _};
+use buoyant::view::prelude::{Edges, ForEach, Spacer, Text, VStack, View, ViewModifier as _};
 use embedded_graphics::pixelcolor::Rgb565;
 use esp_hal::time::{Duration, Instant};
 use time::{OffsetDateTime, SignedDuration, UtcOffset};
@@ -120,24 +120,24 @@ pub fn view(
     );
 
     let labels = ForEach::<MAX_MEDICATIONS>::new_horizontal(medications, move |medication| {
-        let label = Text::new(&medication.label, &FONT_16);
+        let label = Text::new(&medication.label, &FONT_32);
         let is_active = medication.label == active_medication.label;
 
         if_view!((is_active) {
             screen::underlined(label)
         } else {
-            label
+            label.foreground_color(COLOR_DIM)
         })
     })
     .with_spacing(8);
 
     let clock = VStack::new((
         if_view!((!date.is_empty()) {
-            Text::new(date, &FONT_16)
+            Text::new(date, &FONT_32).foreground_color(COLOR_DIM)
         }),
-        Text::new(time, &FONT_24).flex_infinite_width(HorizontalAlignment::Center),
+        Text::new(time, &FONT_64).flex_infinite_width(HorizontalAlignment::Center),
     ))
     .lazy();
 
-    Ok(VStack::new((labels, Spacer::default(), clock)))
+    Ok(VStack::new((labels, Spacer::default(), clock)).padding(Edges::Vertical, 36))
 }

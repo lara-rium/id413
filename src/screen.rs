@@ -10,15 +10,15 @@ use alloc::boxed::Box;
 use alloc::vec;
 use buoyant::layout::Alignment;
 use buoyant::view::prelude::{
-    AsDrawable as _, HorizontalTextAlignment, Rectangle, Text, View, ViewModifier as _,
+    AsDrawable as _, Edges, HorizontalTextAlignment, Rectangle, Text, View, ViewModifier as _,
 };
 use embedded_graphics::Drawable as _;
 use embedded_graphics::draw_target::DrawTarget as _;
 use embedded_graphics::framebuffer::{Framebuffer, buffer_size};
 use embedded_graphics::geometry::OriginDimensions as _;
 use embedded_graphics::image::ImageDrawable as _;
+use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::pixelcolor::raw::{LittleEndian, RawU16};
-use embedded_graphics::pixelcolor::{Rgb565, RgbColor as _};
 use embedded_hal_bus::spi::{ExclusiveDevice, NoDelay};
 use esp_hal::Blocking;
 use esp_hal::delay::Delay;
@@ -27,13 +27,16 @@ use esp_hal::spi::master::Spi;
 use esp_hal::time::{Duration, Instant};
 use mipidsi::interface::SpiInterface;
 use mipidsi::models::ST7789;
-use mipidsi::options::ColorInversion;
+use mipidsi::options::{ColorInversion, Orientation, Rotation};
 use u8g2_fonts::FontRenderer;
 
-const FONT_16: FontRenderer =
-    FontRenderer::new_from_raw_data(include_bytes!("../assets/font_16.u8g2font"));
-const FONT_24: FontRenderer =
-    FontRenderer::new_from_raw_data(include_bytes!("../assets/font_24.u8g2font"));
+const COLOR_BACKGROUND: Rgb565 = Rgb565::new(0x0D >> 3, 0x15 >> 2, 0x12 >> 3);
+const COLOR_BRIGHT: Rgb565 = Rgb565::new(0xAD >> 3, 0xF0 >> 2, 0xD4 >> 3);
+const COLOR_DIM: Rgb565 = Rgb565::new(0x1F >> 3, 0xD8 >> 2, 0xA4 >> 3);
+const FONT_32: FontRenderer =
+    FontRenderer::new_from_raw_data(include_bytes!("../assets/font_32.u8g2font"));
+const FONT_64: FontRenderer =
+    FontRenderer::new_from_raw_data(include_bytes!("../assets/font_64.u8g2font"));
 const HEIGHT: usize = 240;
 const WIDTH: usize = 240;
 
@@ -85,6 +88,7 @@ pub fn init(
     let display = mipidsi::Builder::new(ST7789, interface)
         .display_size(240, 240)
         .invert_colors(ColorInversion::Inverted)
+        .orientation(Orientation::new().rotate(Rotation::Deg180))
         .reset_pin(reset)
         .init(&mut Delay::new())
         .unwrap();
@@ -108,7 +112,9 @@ pub const fn is_awake(screen: &Screen) -> bool {
 }
 
 fn message_view(message: &'static str) -> impl View<Rgb565, ()> {
-    Text::new(message, &FONT_16).multiline_text_alignment(HorizontalTextAlignment::Center)
+    Text::new(message, &FONT_32)
+        .multiline_text_alignment(HorizontalTextAlignment::Center)
+        .padding(Edges::Horizontal, 16)
 }
 
 pub fn record_interaction(screen: &mut Screen) {
@@ -119,11 +125,11 @@ pub fn render<T>(screen: &mut Screen, view: T) -> Result<(), Error>
 where
     T: View<Rgb565, ()>,
 {
-    screen.framebuffer.clear(Rgb565::BLACK)?;
+    screen.framebuffer.clear(COLOR_BACKGROUND)?;
 
     view.flex_frame()
         .with_infinite_max_dimensions()
-        .as_drawable(screen.framebuffer.size(), Rgb565::WHITE, &mut ())
+        .as_drawable(screen.framebuffer.size(), COLOR_BRIGHT, &mut ())
         .draw(&mut *screen.framebuffer)?;
 
     screen.framebuffer.as_image().draw(&mut screen.display)?;
@@ -157,7 +163,7 @@ fn underlined<T>(view: T) -> impl View<Rgb565, ()>
 where
     T: View<Rgb565, ()>,
 {
-    view.overlay(Alignment::Bottom, Rectangle.frame().with_height(2))
+    view.overlay(Alignment::Bottom, Rectangle.frame().with_height(4))
 }
 
 pub fn wake(screen: &mut Screen) -> Result<(), Error> {
