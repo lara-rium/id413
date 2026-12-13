@@ -7,7 +7,6 @@ pub mod no_medication;
 
 use crate::error::Error;
 use alloc::boxed::Box;
-use alloc::vec;
 use buoyant::layout::Alignment;
 use buoyant::view::prelude::{
     AsDrawable as _, Edges, HorizontalTextAlignment, Rectangle, Text, View, ViewModifier as _,
@@ -80,7 +79,7 @@ pub fn init(
     backlight: Output<'static>,
 ) -> Screen {
     let spi_device = ExclusiveDevice::new_no_delay(spi, chip_select).unwrap();
-    let buffer = Box::leak(vec![0; 512].into_boxed_slice());
+    let buffer = Box::leak(Box::new([0; 512]));
     let interface = SpiInterface::new(spi_device, data_command, buffer);
 
     let display = mipidsi::Builder::new(ST7789, interface)
@@ -118,6 +117,7 @@ where
         .draw(&mut *screen.framebuffer)?;
 
     screen.framebuffer.as_image().draw(&mut screen.display)?;
+    screen.backlight.set_high();
 
     screen.last_rendered = Instant::now();
     screen.needs_redraw = false;
@@ -150,7 +150,6 @@ where
 
 pub fn wake(screen: &mut Screen) -> Result<(), Error> {
     screen.display.wake(&mut Delay::new())?;
-    screen.backlight.set_high();
     screen.needs_redraw = true;
 
     Ok(())

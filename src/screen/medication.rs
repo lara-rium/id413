@@ -12,21 +12,8 @@ use buoyant::view::prelude::{
 };
 use embedded_graphics::pixelcolor::Rgb565;
 use esp_hal::time::{Duration, Instant};
-use time::{OffsetDateTime, SignedDuration, UtcOffset};
 
-const BUILD_SINCE_EPOCH: Duration = {
-    let Ok(timestamp) = u64::from_str_radix(env!("BUILD_TIMESTAMP"), 10) else {
-        panic!();
-    };
-    Duration::from_secs(timestamp)
-};
-
-const OFFSET: UtcOffset = {
-    let Ok(offset) = UtcOffset::from_hms(3, 0, 0) else {
-        panic!()
-    };
-    offset
-};
+const INITIAL_ELAPSED: Duration = Duration::from_hours(48);
 
 pub enum AddOutcome {
     Added,
@@ -34,8 +21,8 @@ pub enum AddOutcome {
 }
 
 pub struct Medication {
-    datetime: OffsetDateTime,
     label: String,
+    timestamp: Duration,
 }
 
 pub enum RemoveOutcome {
@@ -43,24 +30,23 @@ pub enum RemoveOutcome {
     Remaining,
 }
 
-pub fn add(medications: &mut Vec<Medication>, label: &str) -> Result<AddOutcome, Error> {
+pub fn add(medications: &mut Vec<Medication>, label: &str) -> AddOutcome {
     if medications
         .iter()
         .any(|existing_medication| existing_medication.label == label)
     {
-        Ok(AddOutcome::Duplicate)
+        AddOutcome::Duplicate
     } else {
-        medications.push(create(label.to_owned())?);
-        Ok(AddOutcome::Added)
+        medications.push(create(label.to_owned()));
+        AddOutcome::Added
     }
 }
 
-pub fn create(label: String) -> Result<Medication, Error> {
-    let datetime = now()?
-        .checked_sub(SignedDuration::days(2))
-        .ok_or(Error::InitialMedicationDatetimeUnderflow)?;
-
-    Ok(Medication { datetime, label })
+fn create(label: String) -> Medication {
+    Medication {
+        label,
+        timestamp: Instant::now().duration_since_epoch(),
+    }
 }
 
 #[must_use]
@@ -68,15 +54,11 @@ pub fn label(medication: &Medication) -> &str {
     &medication.label
 }
 
-fn now() -> Result<OffsetDateTime, Error> {
-    let current_timestamp = BUILD_SINCE_EPOCH
-        .checked_add(Instant::now().duration_since_epoch())
-        .ok_or(Error::CurrentTimestampOverflow)?;
-
-    Ok(
-        OffsetDateTime::from_unix_timestamp(current_timestamp.as_secs().try_into()?)?
-            .to_offset(OFFSET),
-    )
+fn now() -> Result<Duration, Error> {
+    Instant::now()
+        .duration_since_epoch()
+        .checked_add(INITIAL_ELAPSED)
+        .ok_or(Error::CurrentTimestampOverflow)
 }
 
 pub fn remove(medications: &mut Vec<Medication>, index: usize) -> Result<RemoveOutcome, Error> {
@@ -108,7 +90,7 @@ fn unit_row(amount: String, unit: &'static str, number_width: u32) -> impl View<
 }
 
 pub fn update(medication: &mut Medication) -> Result<(), Error> {
-    medication.datetime = now()?;
+    medication.timestamp = now()?;
     Ok(())
 }
 
@@ -120,35 +102,26 @@ pub fn view(
         .get(active_index)
         .ok_or(Error::MedicationIndexOutOfBounds)?;
 
-    let elapsed_seconds = now()?
-        .unix_timestamp()
-        .checked_sub(active_medication.datetime.unix_timestamp())
+    let elapsed = now()?
+        .checked_sub(active_medication.timestamp)
         .ok_or(Error::ElapsedTimeOverflow)?;
-    let elapsed_duration = SignedDuration::seconds(elapsed_seconds);
 
-    let ((primary_amount, primary_unit), (secondary_amount, secondary_unit)) =
-        if elapsed_duration.whole_days() > 0 {
-            (
-                (elapsed_duration.whole_days(), "gün"),
-                (elapsed_duration.whole_hours().rem_euclid(24), "saat önce"),
-            )
-        } else if elapsed_duration.whole_hours() > 0 {
-            (
-                (elapsed_duration.whole_hours(), "saat"),
-                (
-                    elapsed_duration.whole_minutes().rem_euclid(60),
-                    "dakika önce",
-                ),
-            )
-        } else {
-            (
-                (elapsed_duration.whole_minutes(), "dakika"),
-                (
-                    elapsed_duration.whole_seconds().rem_euclid(60),
-                    "saniye önce",
-                ),
-            )
-        };
+    let total_hours = elapsed.as_hours();
+    let days = total_hours.div_euclid(24);
+
+    let ((primary_amount, primary_unit), (secondary_amount, secondary_unit)) = if days > 0 {
+        ((days, "gün"), (total_hours % 24, "saat önce"))
+    } else if total_hours > 0 {
+        (
+            (total_hours, "saat"),
+            (elapsed.as_minutes() % 60, "dakika önce"),
+        )
+    } else {
+        (
+            (elapsed.as_minutes(), "dakika"),
+            (elapsed.as_secs() % 60, "saniye önce"),
+        )
+    };
 
     let primary_text = primary_amount.to_string();
     let secondary_text = secondary_amount.to_string();

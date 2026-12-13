@@ -5,9 +5,8 @@ use core::num::TryFromIntError;
 use embedded_hal_bus::spi::DeviceError;
 use esp_hal::spi;
 use mipidsi::interface::SpiError;
-use time::error::ComponentRange;
 
-pub type DisplayError = SpiError<DeviceError<spi::Error, Infallible>, Infallible>;
+type DisplayError = SpiError<DeviceError<spi::Error, Infallible>, Infallible>;
 
 #[derive(Debug)]
 pub enum Error {
@@ -16,23 +15,38 @@ pub enum Error {
     Display(spi::Error),
     ElapsedTimeOverflow,
     IndexOverflow,
-    InitialMedicationDatetimeUnderflow,
     LabelIndexOutOfBounds,
     MedicationIndexOutOfBounds,
     NumberWidthOverflow,
-    Time(ComponentRange),
-    TryFromInt(TryFromIntError),
+    TryFromInt,
 }
 
-impl From<ComponentRange> for Error {
-    fn from(value: ComponentRange) -> Self {
-        Self::Time(value)
-    }
-}
+impl Display for Error {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        if f.alternate() {
+            let code = match self {
+                Self::ActiveMedicationIndexUnderflow => 0,
+                Self::CurrentTimestampOverflow => 1,
+                Self::Display(error) => match error {
+                    spi::Error::DmaError(_) => 2,
+                    spi::Error::FifoSizeExeeded => 3,
+                    spi::Error::MaxDmaTransferSizeExceeded => 4,
+                    spi::Error::Unknown => 5,
+                    spi::Error::Unsupported => 6,
+                    _ => 7,
+                },
+                Self::ElapsedTimeOverflow => 8,
+                Self::IndexOverflow => 9,
+                Self::LabelIndexOutOfBounds => 10,
+                Self::MedicationIndexOutOfBounds => 11,
+                Self::NumberWidthOverflow => 12,
+                Self::TryFromInt => 13,
+            };
 
-impl From<TryFromIntError> for Error {
-    fn from(value: TryFromIntError) -> Self {
-        Self::TryFromInt(value)
+            write!(f, "E{code}")
+        } else {
+            write!(f, "{self:?}")
+        }
     }
 }
 
@@ -53,33 +67,8 @@ impl From<Infallible> for Error {
     }
 }
 
-impl Display for Error {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        if f.alternate() {
-            let code = match self {
-                Self::Display(error) => match error {
-                    spi::Error::DmaError(_) => 0,
-                    spi::Error::FifoSizeExeeded => 1,
-                    spi::Error::MaxDmaTransferSizeExceeded => 2,
-                    spi::Error::Unsupported => 3,
-                    spi::Error::Unknown => 4,
-                    _ => 5,
-                },
-                Self::Time(_) => 6,
-                Self::TryFromInt(_) => 7,
-                Self::MedicationIndexOutOfBounds => 8,
-                Self::IndexOverflow => 9,
-                Self::ActiveMedicationIndexUnderflow => 10,
-                Self::CurrentTimestampOverflow => 11,
-                Self::ElapsedTimeOverflow => 12,
-                Self::InitialMedicationDatetimeUnderflow => 13,
-                Self::LabelIndexOutOfBounds => 14,
-                Self::NumberWidthOverflow => 15,
-            };
-
-            write!(f, "E{code}")
-        } else {
-            write!(f, "{self:?}")
-        }
+impl From<TryFromIntError> for Error {
+    fn from(_: TryFromIntError) -> Self {
+        Self::TryFromInt
     }
 }

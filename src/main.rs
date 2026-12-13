@@ -1,13 +1,12 @@
 // TODO: reserve some battery for timekeeping etc (can't w/o components)
 // TODO: add battery low indicator (can't w/o components)
-// TODO: last review
 
 #![no_std]
 #![no_main]
 
 mod error;
 mod input;
-pub mod screen;
+mod screen;
 
 extern crate alloc;
 
@@ -59,13 +58,6 @@ fn handle_input(app: &mut App) -> Result<(), Error> {
     screen::request_redraw(&mut app.screen);
 
     match app.screen_kind {
-        screen::Kind::Medication => handle_medication_input(app, input)?,
-        screen::Kind::Menu(selected) => {
-            handle_menu_input(app, selected, app.medications.len(), input);
-        }
-        screen::Kind::LabelPicker(mode, index) => {
-            handle_label_picker_input(app, mode, index, input)?;
-        }
         screen::Kind::AddMedicationDuplicate(letter_index) => match input {
             input::Kind::Key => {
                 app.screen_kind = screen::Kind::LabelPicker(label_picker::Mode::Add, letter_index);
@@ -84,6 +76,13 @@ fn handle_input(app: &mut App) -> Result<(), Error> {
             }
             input::Kind::Left | input::Kind::Right => {}
         },
+        screen::Kind::LabelPicker(mode, index) => {
+            handle_label_picker_input(app, mode, index, input)?;
+        }
+        screen::Kind::Medication => handle_medication_input(app, input)?,
+        screen::Kind::Menu(selected) => {
+            handle_menu_input(app, selected, input);
+        }
         screen::Kind::NoMedications => {
             if input == input::Kind::KeyHold {
                 app.screen_kind = screen::Kind::LabelPicker(label_picker::Mode::Add, 0);
@@ -101,15 +100,6 @@ fn handle_label_picker_input(
     input: input::Kind,
 ) -> Result<(), Error> {
     match input {
-        input::Kind::Left | input::Kind::Right => {
-            let length = match mode {
-                label_picker::Mode::Add => add_medication::ALPHABET.len(),
-                label_picker::Mode::Remove => app.medications.len(),
-            };
-
-            let next_index = cycle_index(usize::from(index), length, input)?;
-            app.screen_kind = screen::Kind::LabelPicker(mode, u8::try_from(next_index)?);
-        }
         input::Kind::Key => match mode {
             label_picker::Mode::Add => {
                 let label = add_medication::ALPHABET
@@ -117,7 +107,7 @@ fn handle_label_picker_input(
                     .copied()
                     .ok_or(Error::LabelIndexOutOfBounds)?;
 
-                match medication::add(&mut app.medications, label)? {
+                match medication::add(&mut app.medications, label) {
                     medication::AddOutcome::Added => {
                         app.active_medication = app
                             .medications
@@ -133,12 +123,12 @@ fn handle_label_picker_input(
             }
             label_picker::Mode::Remove => {
                 match medication::remove(&mut app.medications, usize::from(index))? {
+                    medication::RemoveOutcome::Empty => {
+                        app.screen_kind = screen::Kind::NoMedications;
+                    }
                     medication::RemoveOutcome::Remaining => {
                         app.active_medication = 0;
                         app.screen_kind = screen::Kind::Medication;
-                    }
-                    medication::RemoveOutcome::Empty => {
-                        app.screen_kind = screen::Kind::NoMedications;
                     }
                 }
             }
@@ -150,6 +140,15 @@ fn handle_label_picker_input(
                 screen::Kind::Medication
             };
         }
+        input::Kind::Left | input::Kind::Right => {
+            let length = match mode {
+                label_picker::Mode::Add => add_medication::ALPHABET.len(),
+                label_picker::Mode::Remove => app.medications.len(),
+            };
+
+            let next_index = cycle_index(usize::from(index), length, input)?;
+            app.screen_kind = screen::Kind::LabelPicker(mode, u8::try_from(next_index)?);
+        }
     }
 
     Ok(())
@@ -157,10 +156,6 @@ fn handle_label_picker_input(
 
 fn handle_medication_input(app: &mut App, input: input::Kind) -> Result<(), Error> {
     match input {
-        input::Kind::Left | input::Kind::Right => {
-            app.active_medication =
-                cycle_index(app.active_medication, app.medications.len(), input)?;
-        }
         input::Kind::Key => {
             let active_medication = app
                 .medications
@@ -171,9 +166,34 @@ fn handle_medication_input(app: &mut App, input: input::Kind) -> Result<(), Erro
         input::Kind::KeyHold => {
             app.screen_kind = screen::Kind::Menu(menu::Item::AddMedication);
         }
+        input::Kind::Left | input::Kind::Right => {
+            app.active_medication =
+                cycle_index(app.active_medication, app.medications.len(), input)?;
+        }
     }
 
     Ok(())
+}
+
+const fn handle_menu_input(app: &mut App, selected: menu::Item, input: input::Kind) {
+    match input {
+        input::Kind::Key => match selected {
+            menu::Item::AddMedication => {
+                if app.medications.len() < MAX_MEDICATIONS {
+                    app.screen_kind = screen::Kind::LabelPicker(label_picker::Mode::Add, 0);
+                } else {
+                    app.screen_kind = screen::Kind::AddMedicationFull;
+                }
+            }
+            menu::Item::RemoveMedication => {
+                app.screen_kind = screen::Kind::LabelPicker(label_picker::Mode::Remove, 0);
+            }
+        },
+        input::Kind::KeyHold => app.screen_kind = screen::Kind::Medication,
+        input::Kind::Left | input::Kind::Right => {
+            app.screen_kind = screen::Kind::Menu(menu::toggle(selected));
+        }
+    }
 }
 
 #[expect(clippy::unwrap_used)]
@@ -199,35 +219,9 @@ fn init() -> App {
             Output::new(peripherals.GPIO2, Level::High, OutputConfig::default()),
             Output::new(peripherals.GPIO5, Level::Low, OutputConfig::default()),
             Output::new(peripherals.GPIO7, Level::High, OutputConfig::default()),
-            Output::new(peripherals.GPIO10, Level::High, OutputConfig::default()),
+            Output::new(peripherals.GPIO10, Level::Low, OutputConfig::default()),
         ),
         screen_kind: screen::Kind::NoMedications,
-    }
-}
-
-const fn handle_menu_input(
-    app: &mut App,
-    selected: menu::Item,
-    medication_count: usize,
-    input: input::Kind,
-) {
-    match input {
-        input::Kind::Left | input::Kind::Right => {
-            app.screen_kind = screen::Kind::Menu(menu::toggle(selected));
-        }
-        input::Kind::Key => match selected {
-            menu::Item::AddMedication => {
-                if medication_count < MAX_MEDICATIONS {
-                    app.screen_kind = screen::Kind::LabelPicker(label_picker::Mode::Add, 0);
-                } else {
-                    app.screen_kind = screen::Kind::AddMedicationFull;
-                }
-            }
-            menu::Item::RemoveMedication => {
-                app.screen_kind = screen::Kind::LabelPicker(label_picker::Mode::Remove, 0);
-            }
-        },
-        input::Kind::KeyHold => app.screen_kind = screen::Kind::Medication,
     }
 }
 
@@ -237,11 +231,12 @@ fn render(app: &mut App) -> Result<(), Error> {
     }
 
     match app.screen_kind {
-        screen::Kind::Medication => {
-            let view = medication::view(&app.medications, app.active_medication)?;
-            screen::render(&mut app.screen, view)
+        screen::Kind::AddMedicationDuplicate(_) => {
+            screen::render(&mut app.screen, add_medication::duplicate_label_view())
         }
-        screen::Kind::Menu(selected) => screen::render(&mut app.screen, menu::view(selected)),
+        screen::Kind::AddMedicationFull => {
+            screen::render(&mut app.screen, add_medication::medications_full_view())
+        }
         screen::Kind::LabelPicker(mode, index) => {
             let label = match mode {
                 label_picker::Mode::Add => add_medication::ALPHABET
@@ -260,12 +255,11 @@ fn render(app: &mut App) -> Result<(), Error> {
 
             screen::render(&mut app.screen, label_picker::view(label))
         }
-        screen::Kind::AddMedicationDuplicate(_) => {
-            screen::render(&mut app.screen, add_medication::duplicate_label_view())
+        screen::Kind::Medication => {
+            let view = medication::view(&app.medications, app.active_medication)?;
+            screen::render(&mut app.screen, view)
         }
-        screen::Kind::AddMedicationFull => {
-            screen::render(&mut app.screen, add_medication::medications_full_view())
-        }
+        screen::Kind::Menu(selected) => screen::render(&mut app.screen, menu::view(selected)),
         screen::Kind::NoMedications => screen::render(&mut app.screen, no_medication::view()),
     }
 }
@@ -315,12 +309,11 @@ fn main() -> ! {
 
     loop {
         if let Err(error) = run_iteration(&mut app) {
-            rprintln!("{error}");
+            rprintln!("{}", error);
 
-            #[expect(unused_variables)]
             if let Err(render_error) = screen::render(&mut app.screen, screen::error::view(&error))
             {
-                rprintln!("{render_error}");
+                rprintln!("{}", render_error);
             }
         }
     }

@@ -55,8 +55,8 @@ pub fn read(inputs: &mut Inputs) -> Option<Kind> {
     }
 
     match inputs.rotary.update() {
-        Direction::Clockwise => Some(Kind::Right),
         Direction::Anticlockwise => Some(Kind::Left),
+        Direction::Clockwise => Some(Kind::Right),
         Direction::None => None,
     }
 }
